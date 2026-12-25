@@ -60,6 +60,8 @@ object DeviceCompatHelper {
                 Triple("vivo / iQOO", "App Clone", "com.vivo.appclone")
             mfgLower.contains("huawei") || mfgLower.contains("honor") ->
                 Triple("Huawei / Honor", "App Twin", "com.huawei.android.hwclone")
+            mfgLower.contains("infinix") || mfgLower.contains("transsion") ->
+                Triple("Infinix / Transsion", "XClone", null)
             else -> Triple(manufacturer, "Android Work Profile", null)
         }
 
@@ -74,7 +76,9 @@ object DeviceCompatHelper {
             mfgLower.contains("oneplus") ||
             mfgLower.contains("vivo") ||
             mfgLower.contains("huawei") ||
-            mfgLower.contains("honor")
+            mfgLower.contains("honor") ||
+            mfgLower.contains("infinix") ||
+            mfgLower.contains("transsion")
         )
 
         return DeviceCompatInfo(
