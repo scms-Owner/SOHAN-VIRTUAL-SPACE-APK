@@ -1,0 +1,295 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered customer account, status, active subscription summary, and heartbeat metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "PAYMENT_PENDING", "APPROVED", "REJECTED", "SUSPENDED", "EXPIRED"] },
+        "statusReason": { "type": "string" },
+        "profileComplete": { "type": "boolean" },
+        "activePlanId": { "type": "string" },
+        "activePlanName": { "type": "string" },
+        "subscriptionStartAt": { "type": "string", "format": "date-time", "description": "Server timestamp when subscription started." },
+        "subscriptionExpiryAt": { "type": "string", "format": "date-time", "description": "Server timestamp when subscription expires." },
+        "subscriptionStatus": { "type": "string", "enum": ["NONE", "PENDING", "ACTIVE", "EXPIRED", "CANCELLED"] },
+        "lastDeviceModel": { "type": "string" },
+        "lastAndroidVersion": { "type": "string" },
+        "lastAppVersion": { "type": "string" },
+        "lastLoginAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "fullName", "email", "mobileNumber", "status", "statusReason", "profileComplete", "activePlanId", "activePlanName", "subscriptionStatus", "lastDeviceModel", "lastAndroidVersion", "lastAppVersion", "createdAt", "updatedAt"]
+    },
+    "UserDevice": {
+      "title": "UserDevice",
+      "description": "Device hardware compatibility and BIGO installation status per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "manufacturer": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "sdkInt": { "type": "integer" },
+        "appVersion": { "type": "string" },
+        "workProfileSupported": { "type": "boolean" },
+        "dualAppBrand": { "type": "string" },
+        "bigoInstalled": { "type": "boolean" },
+        "bigoLiteInstalled": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceModel", "manufacturer", "androidVersion", "sdkInt", "appVersion", "workProfileSupported", "dualAppBrand", "bigoInstalled", "bigoLiteInstalled", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "LoginSession": {
+      "title": "LoginSession",
+      "description": "Authenticated device session heartbeat record for live monitoring.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "appVersion": { "type": "string" },
+        "active": { "type": "boolean" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastHeartbeatAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "deviceModel", "appVersion", "active", "startedAt", "lastHeartbeatAt", "updatedAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Admin-configurable subscription plans (Monthly, 3 Months, 6 Months, Yearly).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "priceBdt": { "type": "integer" },
+        "currency": { "type": "string" },
+        "description": { "type": "string" },
+        "features": { "type": "array" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "durationDays", "priceBdt", "currency", "description", "features", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "PaymentMethod": {
+      "title": "PaymentMethod",
+      "description": "Admin-configurable manual mobile banking payment methods (bKash, Nagad, Rocket).",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET"] },
+        "label": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "accountType": { "type": "string" },
+        "instructions": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "label", "accountNumber", "accountType", "instructions", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Manual payment submission and admin verification record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "method": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET"] },
+        "transactionId": { "type": "string" },
+        "senderNumber": { "type": "string" },
+        "amountBdt": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "planId", "planName", "durationDays", "method", "transactionId", "senderNumber", "amountBdt", "status", "adminNote", "reviewedBy", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Active or historical user subscription records managed by admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "amountBdt": { "type": "integer" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "MANUAL", "PENDING", "REJECTED"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "CANCELLED"] },
+        "startAt": { "type": "string", "format": "date-time" },
+        "expiryAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "planId", "planName", "paymentId", "amountBdt", "paymentStatus", "status", "startAt", "expiryAt", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Admin-published broadcast messages shown in the Android app.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "severity", "active", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application configuration controlled by administrators.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "supportContact": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "minAppVersionCode": { "type": "integer" },
+        "latestAppVersionCode": { "type": "integer" },
+        "latestAppVersionName": { "type": "string" },
+        "updateDownloadUrl": { "type": "string" },
+        "heartbeatWindowSeconds": { "type": "integer" },
+        "paymentInstructions": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "ownerName", "supportContact", "maintenanceMode", "maintenanceMessage", "minAppVersionCode", "latestAppVersionCode", "latestAppVersionName", "updateDownloadUrl", "heartbeatWindowSeconds", "paymentInstructions", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin accounts managed strictly by the owner.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "ADMIN"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "AdminActivityLog": {
+      "title": "AdminActivityLog",
+      "description": "Immutable audit log of all administrator actions.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "AccountShortcut": {
+      "title": "AccountShortcut",
+      "description": "User-saved BIGO multi-account shortcut labels and launch modes.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "mode": { "type": "string", "enum": ["ORIGINAL", "LITE", "WORK_PROFILE", "DUAL_APP"] },
+        "packageName": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "mode", "packageName", "note", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Targeted in-app notification delivered to a specific user (payment status, subscription updates, admin alerts).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["INFO", "PAYMENT", "SUBSCRIPTION", "TOPUP", "WARNING", "CRITICAL"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "category", "read", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Customer account profile, status, subscription summary, and heartbeat timestamps."
+    },
+    "/users/{userId}/shortcuts/{shortcutId}": {
+      "schema": { "$ref": "#/entities/AccountShortcut" },
+      "description": "Private user-configured BIGO account launch shortcuts."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Per-user notifications for payment verification, subscription updates, and owner alerts."
+    },
+    "/user_devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/UserDevice" },
+      "description": "Registered device compatibility and BIGO installation diagnostics."
+    },
+    "/login_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LoginSession" },
+      "description": "Active device session heartbeats for live admin monitoring."
+    },
+    "/subscription_plans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Paid subscription plans configurable by admin."
+    },
+    "/payment_methods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethod" },
+      "description": "bKash, Nagad, and Rocket manual payment numbers and instructions."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Manual payment submissions pending or reviewed by admin."
+    },
+    "/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Subscription history and active entitlements managed by admin."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Admin announcements shown inside the Android app."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application settings document."
+    },
+    "/admin_users/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Owner-managed admin access registry."
+    },
+    "/admin_activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminActivityLog" },
+      "description": "Immutable admin audit log records."
+    }
+  }
+}

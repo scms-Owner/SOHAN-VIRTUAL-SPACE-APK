@@ -1,0 +1,483 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Core Helpers ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSuperOwner() {
+      return isSignedIn() &&
+             request.auth.token.email == 'singer.sohanbd@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSuperOwner() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admin_users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admin_users/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function isValidOptionalPastTimestamp(data, field) {
+      return !(field in data) || data[field] == null || isValidTimestamp(data[field]);
+    }
+
+    // ---- Entity Validation Helpers ----
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.mobileNumber is string && data.mobileNumber.size() <= 20 &&
+             data.status in ['PENDING', 'PAYMENT_PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED', 'EXPIRED'] &&
+             data.statusReason is string && data.statusReason.size() <= 300 &&
+             data.profileComplete is bool &&
+             data.activePlanId is string && data.activePlanId.size() <= 128 &&
+             data.activePlanName is string && data.activePlanName.size() <= 80 &&
+             data.subscriptionStatus in ['NONE', 'PENDING', 'ACTIVE', 'EXPIRED', 'CANCELLED'] &&
+             data.lastDeviceModel is string && data.lastDeviceModel.size() <= 120 &&
+             data.lastAndroidVersion is string && data.lastAndroidVersion.size() <= 40 &&
+             data.lastAppVersion is string && data.lastAppVersion.size() <= 40 &&
+             isValidOptionalTimestamp(data, 'subscriptionStartAt') &&
+             isValidOptionalTimestamp(data, 'subscriptionExpiryAt') &&
+             isValidOptionalPastTimestamp(data, 'lastLoginAt') &&
+             isValidOptionalPastTimestamp(data, 'lastHeartbeatAt') &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShortcut(data) {
+      return data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+             data.mode in ['ORIGINAL', 'LITE', 'WORK_PROFILE', 'DUAL_APP'] &&
+             data.packageName is string && data.packageName.size() <= 120 &&
+             data.note is string && data.note.size() <= 200 &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserNotification(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 800 &&
+             data.category in ['INFO', 'PAYMENT', 'SUBSCRIPTION', 'TOPUP', 'WARNING', 'CRITICAL'] &&
+             data.read is bool &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserDevice(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deviceModel is string && data.deviceModel.size() <= 120 &&
+             data.manufacturer is string && data.manufacturer.size() <= 80 &&
+             data.androidVersion is string && data.androidVersion.size() <= 40 &&
+             data.sdkInt is int && data.sdkInt >= 1 && data.sdkInt <= 100 &&
+             data.appVersion is string && data.appVersion.size() <= 40 &&
+             data.workProfileSupported is bool &&
+             data.dualAppBrand is string && data.dualAppBrand.size() <= 80 &&
+             data.bigoInstalled is bool &&
+             data.bigoLiteInstalled is bool &&
+             isValidTimestamp(data.lastSeenAt) &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLoginSession(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.userName is string && data.userName.size() <= 80 &&
+             data.deviceModel is string && data.deviceModel.size() <= 120 &&
+             data.appVersion is string && data.appVersion.size() <= 40 &&
+             data.active is bool &&
+             data.startedAt is timestamp &&
+             isValidTimestamp(data.lastHeartbeatAt) &&
+             isValidOptionalPastTimestamp(data, 'endedAt') &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlan(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+             data.priceBdt is int && data.priceBdt >= 0 && data.priceBdt <= 1000000 &&
+             data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.features is list && data.features.size() <= 10 &&
+             (data.features.size() == 0 || data.features[0] is string) &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentMethod(data) {
+      return data.provider in ['BKASH', 'NAGAD', 'ROCKET'] &&
+             data.label is string && data.label.size() >= 2 && data.label.size() <= 60 &&
+             data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 30 &&
+             data.accountType is string && data.accountType.size() >= 2 && data.accountType.size() <= 30 &&
+             data.instructions is string && data.instructions.size() <= 600 &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() <= 80 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 128 &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+             data.method in ['BKASH', 'NAGAD', 'ROCKET'] &&
+             data.transactionId is string && data.transactionId.size() >= 4 && data.transactionId.size() <= 64 &&
+             data.senderNumber is string && data.senderNumber.size() >= 6 && data.senderNumber.size() <= 20 &&
+             data.amountBdt is int && data.amountBdt >= 1 && data.amountBdt <= 1000000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.adminNote is string && data.adminNote.size() <= 500 &&
+             data.reviewedBy is string && data.reviewedBy.size() <= 120 &&
+             isValidOptionalPastTimestamp(data, 'reviewedAt') &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubscription(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() <= 80 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 128 &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.paymentId is string && data.paymentId.size() <= 128 &&
+             data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 1000000 &&
+             data.paymentStatus in ['PAID', 'MANUAL', 'PENDING', 'REJECTED'] &&
+             data.status in ['ACTIVE', 'EXPIRED', 'CANCELLED'] &&
+             data.startAt is timestamp &&
+             data.expiryAt is timestamp &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 800 &&
+             data.severity in ['INFO', 'WARNING', 'CRITICAL'] &&
+             data.active is bool &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppSettings(data) {
+      return data.appName is string && data.appName.size() >= 2 && data.appName.size() <= 60 &&
+             data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 80 &&
+             data.supportContact is string && data.supportContact.size() <= 120 &&
+             data.maintenanceMode is bool &&
+             data.maintenanceMessage is string && data.maintenanceMessage.size() <= 400 &&
+             data.minAppVersionCode is int && data.minAppVersionCode >= 1 && data.minAppVersionCode <= 100000 &&
+             data.latestAppVersionCode is int && data.latestAppVersionCode >= 1 && data.latestAppVersionCode <= 100000 &&
+             data.latestAppVersionName is string && data.latestAppVersionName.size() <= 40 &&
+             data.updateDownloadUrl is string && data.updateDownloadUrl.size() <= 500 &&
+             data.heartbeatWindowSeconds is int && data.heartbeatWindowSeconds >= 30 && data.heartbeatWindowSeconds <= 3600 &&
+             data.paymentInstructions is string && data.paymentInstructions.size() <= 1000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminUser(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.role in ['OWNER', 'ADMIN'] &&
+             data.active is bool &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminLog(data) {
+      return data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+             data.adminEmail is string && data.adminEmail.size() <= 120 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60 &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 800 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // ---- Collection Rules ----
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUser(incoming()) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().statusReason == '' &&
+                       incoming().activePlanId == '' &&
+                       incoming().activePlanName == '' &&
+                       incoming().subscriptionStatus == 'NONE' &&
+                       !('subscriptionStartAt' in incoming()) &&
+                       !('subscriptionExpiryAt' in incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['uid', 'fullName', 'email', 'mobileNumber', 'status', 'statusReason', 'profileComplete', 'activePlanId', 'activePlanName', 'subscriptionStatus', 'lastDeviceModel', 'lastAndroidVersion', 'lastAppVersion', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'fullName', 'email', 'mobileNumber', 'status', 'statusReason', 'profileComplete', 'activePlanId', 'activePlanName', 'subscriptionStatus', 'lastDeviceModel', 'lastAndroidVersion', 'lastAppVersion', 'lastLoginAt', 'lastHeartbeatAt', 'createdAt', 'updatedAt']);
+
+      allow update: if isValidId(userId) &&
+                       isSignedIn() &&
+                       isValidUser(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'mobileNumber', 'profileComplete',
+                             'lastDeviceModel', 'lastAndroidVersion', 'lastAppVersion',
+                             'lastLoginAt', 'lastHeartbeatAt', 'updatedAt'
+                           ])
+                         ) ||
+                         (isOwner(userId) &&
+                           existing().status in ['PENDING', 'REJECTED', 'EXPIRED', 'APPROVED'] &&
+                           incoming().status == 'PAYMENT_PENDING' &&
+                           incoming().subscriptionStatus == 'PENDING' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'subscriptionStatus', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Private user shortcuts subcollection
+      match /shortcuts/{shortcutId} {
+        allow get: if isValidId(userId) && isValidId(shortcutId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(shortcutId) &&
+                         isOwner(userId) &&
+                         isValidShortcut(incoming()) &&
+                         incoming().createdAt <= request.time &&
+                         incoming().keys().hasAll(['label', 'mode', 'packageName', 'note', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['label', 'mode', 'packageName', 'note', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(shortcutId) &&
+                         isOwner(userId) &&
+                         isValidShortcut(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['label', 'mode', 'packageName', 'note', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(shortcutId) && isOwner(userId);
+      }
+
+      // Per-user notifications subcollection (admin creates, user reads/marks read/deletes)
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(notificationId) &&
+                         isAdmin() &&
+                         isValidUserNotification(incoming()) &&
+                         incoming().createdAt <= request.time &&
+                         incoming().keys().hasAll(['title', 'message', 'category', 'read', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'message', 'category', 'read', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(notificationId) &&
+                         isValidUserNotification(incoming()) &&
+                         incoming().createdAt == existing().createdAt && (
+                           isAdmin() ||
+                           (isOwner(userId) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt'])
+                           )
+                         );
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    match /user_devices/{deviceId} {
+      allow get: if isValidId(deviceId) && isSignedIn() && (
+        (resource != null && existing().userId == request.auth.uid) ||
+        (resource == null && deviceId.matches('^' + request.auth.uid + '_.*')) ||
+        isAdmin()
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(deviceId) && isSignedIn() &&
+                       isValidUserDevice(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'deviceModel', 'manufacturer', 'androidVersion', 'sdkInt', 'appVersion', 'workProfileSupported', 'dualAppBrand', 'bigoInstalled', 'bigoLiteInstalled', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'deviceModel', 'manufacturer', 'androidVersion', 'sdkInt', 'appVersion', 'workProfileSupported', 'dualAppBrand', 'bigoInstalled', 'bigoLiteInstalled', 'lastSeenAt', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(deviceId) && isSignedIn() &&
+                       isValidUserDevice(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'deviceModel', 'manufacturer', 'androidVersion', 'sdkInt',
+                             'appVersion', 'workProfileSupported', 'dualAppBrand',
+                             'bigoInstalled', 'bigoLiteInstalled', 'lastSeenAt', 'updatedAt'
+                           ])
+                         )
+                       );
+      allow delete: if isValidId(deviceId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /login_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(sessionId) && isSignedIn() &&
+                       isValidLoginSession(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().startedAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'userEmail', 'userName', 'deviceModel', 'appVersion', 'active', 'startedAt', 'lastHeartbeatAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userEmail', 'userName', 'deviceModel', 'appVersion', 'active', 'startedAt', 'lastHeartbeatAt', 'endedAt', 'updatedAt']);
+      allow update: if isValidId(sessionId) && isSignedIn() &&
+                       isValidLoginSession(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().startedAt == existing().startedAt && (
+                         isAdmin() ||
+                         (existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'userName', 'deviceModel', 'appVersion', 'active', 'lastHeartbeatAt', 'endedAt', 'updatedAt'
+                           ])
+                         )
+                       );
+      allow delete: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /subscription_plans/{planId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(planId) && isAdmin() &&
+                       isValidPlan(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['name', 'durationDays', 'priceBdt', 'currency', 'description', 'features', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'durationDays', 'priceBdt', 'currency', 'description', 'features', 'active', 'sortOrder', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(planId) && isAdmin() &&
+                       isValidPlan(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'durationDays', 'priceBdt', 'currency', 'description', 'features', 'active', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /payment_methods/{methodId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(methodId) && isAdmin() &&
+                       isValidPaymentMethod(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['provider', 'label', 'accountNumber', 'accountType', 'instructions', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['provider', 'label', 'accountNumber', 'accountType', 'instructions', 'active', 'sortOrder', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(methodId) && isAdmin() &&
+                       isValidPaymentMethod(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['provider', 'label', 'accountNumber', 'accountType', 'instructions', 'active', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(paymentId) && isSignedIn() &&
+                       isValidPayment(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().adminNote == '' &&
+                       incoming().reviewedBy == '' &&
+                       !('reviewedAt' in incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userEmail', 'planId', 'planName', 'durationDays', 'method', 'transactionId', 'senderNumber', 'amountBdt', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'planId', 'planName', 'durationDays', 'method', 'transactionId', 'senderNumber', 'amountBdt', 'status', 'adminNote', 'reviewedBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(paymentId) && isAdmin() &&
+                       isValidPayment(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(subscriptionId) && isAdmin() &&
+                       isValidSubscription(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userEmail', 'planId', 'planName', 'paymentId', 'amountBdt', 'paymentStatus', 'status', 'startAt', 'expiryAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'planId', 'planName', 'paymentId', 'amountBdt', 'paymentStatus', 'status', 'startAt', 'expiryAt', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(subscriptionId) && isAdmin() &&
+                       isValidSubscription(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['planId', 'planName', 'paymentStatus', 'status', 'startAt', 'expiryAt', 'updatedAt']);
+      allow delete: if isValidId(subscriptionId) && isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(announcementId) && isAdmin() &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['title', 'message', 'severity', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'severity', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(announcementId) && isAdmin() &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'severity', 'active', 'updatedAt']);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() &&
+                               isValidAppSettings(incoming()) &&
+                               incoming().keys().hasAll(['appName', 'ownerName', 'supportContact', 'maintenanceMode', 'maintenanceMessage', 'minAppVersionCode', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'heartbeatWindowSeconds', 'paymentInstructions', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['appName', 'ownerName', 'supportContact', 'maintenanceMode', 'maintenanceMessage', 'minAppVersionCode', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'heartbeatWindowSeconds', 'paymentInstructions', 'updatedAt']);
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /admin_users/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isSuperOwner() &&
+                       isValidAdminUser(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(adminUid) && isSuperOwner() &&
+                       isValidAdminUser(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'active', 'updatedAt']);
+      allow delete: if isValidId(adminUid) && isSuperOwner();
+    }
+
+    match /admin_activity_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+                       isValidAdminLog(incoming()) &&
+                       incoming().adminUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']);
+      allow update, delete: if false;
+    }
+  }
+}

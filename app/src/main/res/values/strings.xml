@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">Sohan Space</string>
+    <string name="brand_full_name">SOHAN VIRTUAL SPACE</string>
+    <string name="brand_owner">Owned and Managed by MD SOHAN MONDOL</string>
+    <string name="brand_tagline">Secure Multi-Account BIGO Companion</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_home">Space</string>
+    <string name="nav_plans">Plans</string>
+    <string name="nav_payments">Payments</string>
+    <string name="nav_profile">Profile</string>
+    <string name="complete_profile_title">Complete Registration</string>
+    <string name="complete_profile_subtitle">Enter your full name and mobile number to activate your customer account for review.</string>
+    <string name="submit_payment">Submit Payment Proof</string>
+    <string name="status_pending">Account Pending Review</string>
+    <string name="status_payment_pending">Payment Verification Pending</string>
+    <string name="status_approved">Account Approved</string>
+    <string name="status_rejected">Account Rejected</string>
+    <string name="status_suspended">Account Suspended</string>
+    <string name="status_expired">Subscription Expired</string>
+    <string name="maintenance_title">Scheduled Maintenance</string>
+    <string name="update_required_title">Update Required</string>
+    <string name="update_available_title">New Version Available</string>
+    <string name="download_update">Download Update</string>
+    <string name="diamond_topup_notice_title">বিগো লাইভ ডায়মন্ড টপ-আপ</string>
+    <string name="diamond_topup_notice_badge">হেল্প সেন্টার নোটিশ</string>
+    <string name="diamond_topup_notice_body">বিগো লাইভে ডায়মন্ড টপ উপ করা হয়। টপ আপ করতে সরাসরি হেল্প সেন্টারে যোগাযোগ করুন। Whatsapp: 01410590555 লাইভ চ্যাট।</string>
+    <string name="whatsapp_live_chat">WhatsApp লাইভ চ্যাট</string>
+    <string name="copy_whatsapp_number">নম্বর কপি</string>
+    <string name="whatsapp_number_copied">WhatsApp নম্বর কপি করা হয়েছে: 01410590555</string>
+    <string name="notifications_title">নোটিফিকেশন</string>
+    <string name="notifications_mark_all_read">সব পড়া হয়েছে</string>
+    <string name="notifications_enable_alerts">ডিভাইস অ্যালার্ট চালু করুন</string>
+    <string name="notifications_alerts_enabled">ডিভাইস অ্যালার্ট চালু আছে</string>
+    <string name="notifications_empty_title">কোনো নোটিফিকেশন নেই</string>
+    <string name="notifications_empty_body">নতুন নোটিশ, পেমেন্ট আপডেট ও অ্যাডমিন মেসেজ এখানে সাথে সাথে দেখা যাবে।</string>
+</resources>

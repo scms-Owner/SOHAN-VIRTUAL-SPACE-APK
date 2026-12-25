@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SOHAN VIRTUAL SPACE — Admin Control Panel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Unauthenticated Admin Gate -->
+    <div id="auth-gate" class="auth-gate">
+      <div class="auth-card">
+        <div class="brand-badge">SVS</div>
+        <h1>SOHAN VIRTUAL SPACE</h1>
+        <p class="subtitle">Private Owner &amp; Admin Web Control Panel</p>
+        <p class="desc">
+          Connected to the exact same shared Cloud Firestore database as the customer Android app.
+          Only the verified owner (<code>singer.sohanbd@gmail.com</code>) or owner-authorized administrators can access this console.
+        </p>
+        <div id="auth-error" class="alert alert-danger hidden"></div>
+        <button id="btn-admin-signin" class="btn btn-primary btn-lg">
+          Sign in with Google
+        </button>
+        <p class="footnote">Owned and Managed by MD SOHAN MONDOL</p>
+      </div>
+    </div>
+
+    <!-- Authenticated Admin Dashboard -->
+    <div id="admin-shell" class="admin-shell hidden">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div class="brand-badge small">SVS</div>
+          <div>
+            <div class="brand-title">SOHAN SPACE</div>
+            <div class="brand-sub">Admin Console</div>
+          </div>
+        </div>
+        <nav class="nav-list">
+          <button class="nav-item active" data-tab="overview">Overview</button>
+          <button class="nav-item" data-tab="users">Users</button>
+          <button class="nav-item" data-tab="live">Live Monitoring</button>
+          <button class="nav-item" data-tab="payments">Payments</button>
+          <button class="nav-item" data-tab="plans">Subscription Plans</button>
+          <button class="nav-item" data-tab="methods">Payment Methods</button>
+          <button class="nav-item" data-tab="announcements">Announcements</button>
+          <button class="nav-item" data-tab="settings">Settings &amp; Logs</button>
+        </nav>
+        <div class="sidebar-footer">
+          <div id="admin-identity" class="admin-identity"></div>
+          <button id="btn-signout" class="btn btn-outline btn-sm">Sign Out</button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div>
+            <h2 id="page-title">Overview</h2>
+            <p id="page-subtitle" class="muted">Real-time control center powered by shared Firestore database</p>
+          </div>
+          <div class="topbar-actions">
+            <span id="live-indicator" class="pill pill-online">Live Sync</span>
+            <button id="btn-seed-defaults" class="btn btn-outline btn-sm">Initialize Defaults</button>
+          </div>
+        </header>
+
+        <div id="toast" class="toast hidden"></div>
+
+        <!-- OVERVIEW -->
+        <section id="tab-overview" class="tab-panel active">
+          <div class="kpi-grid" id="kpi-grid"></div>
+          <div class="panel-card">
+            <div class="card-header">
+              <h3>Pending Manual Payment Requests</h3>
+              <button class="btn btn-outline btn-sm" data-goto="payments">View All</button>
+            </div>
+            <div id="overview-pending-payments" class="table-wrap"></div>
+          </div>
+          <div class="panel-card">
+            <div class="card-header">
+              <h3>Expiring &amp; Expired Subscriptions</h3>
+            </div>
+            <div id="overview-expiry-report" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- USERS -->
+        <section id="tab-users" class="tab-panel">
+          <div class="panel-card">
+            <div class="toolbar">
+              <input id="user-search" class="input" type="search" placeholder="Search by name, Gmail, or mobile number..." />
+              <select id="user-status-filter" class="input narrow">
+                <option value="ALL">All Statuses</option>
+                <option value="PENDING">PENDING</option>
+                <option value="PAYMENT_PENDING">PAYMENT_PENDING</option>
+                <option value="APPROVED">APPROVED</option>
+                <option value="REJECTED">REJECTED</option>
+                <option value="SUSPENDED">SUSPENDED</option>
+                <option value="EXPIRED">EXPIRED</option>
+              </select>
+            </div>
+            <div id="users-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- LIVE MONITORING -->
+        <section id="tab-live" class="tab-panel">
+          <div class="kpi-grid compact" id="live-kpis"></div>
+          <div class="panel-card">
+            <div class="card-header">
+              <h3>User Heartbeat Status</h3>
+              <span id="heartbeat-window-label" class="muted">Window: 120s</span>
+            </div>
+            <div id="live-users-table" class="table-wrap"></div>
+          </div>
+          <div class="panel-card">
+            <div class="card-header"><h3>Active &amp; Recent Login Sessions</h3></div>
+            <div id="sessions-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAYMENTS -->
+        <section id="tab-payments" class="tab-panel">
+          <div class="panel-card">
+            <div class="toolbar">
+              <select id="payment-status-filter" class="input narrow">
+                <option value="ALL">All Payments</option>
+                <option value="PENDING">Pending</option>
+                <option value="APPROVED">Approved</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+              <input id="payment-search" class="input" type="search" placeholder="Search TrxID, sender number, or email..." />
+            </div>
+            <div id="payments-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PLANS -->
+        <section id="tab-plans" class="tab-panel">
+          <div class="panel-card">
+            <h3>Create / Update Subscription Plan</h3>
+            <form id="plan-form" class="form-grid">
+              <input type="hidden" id="plan-id" />
+              <label>Plan Name<input id="plan-name" class="input" required placeholder="e.g. Monthly" /></label>
+              <label>Duration (Days)<input id="plan-days" class="input" type="number" min="1" max="3650" required value="30" /></label>
+              <label>Price (BDT)<input id="plan-price" class="input" type="number" min="0" max="1000000" required value="500" /></label>
+              <label>Sort Order<input id="plan-sort" class="input" type="number" min="0" max="1000" value="1" /></label>
+              <label class="span-2">Description<input id="plan-desc" class="input" placeholder="Full Virtual Space access..." /></label>
+              <label class="span-2">Features (comma separated)<input id="plan-features" class="input" placeholder="BIGO Multi-Account Guide, Dual Apps Launcher, Priority Support" /></label>
+              <label class="checkbox-row"><input id="plan-active" type="checkbox" checked /> Active (visible to users)</label>
+              <div class="form-actions span-2">
+                <button type="submit" class="btn btn-primary">Save Plan</button>
+                <button type="button" id="btn-plan-reset" class="btn btn-outline">Reset</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel-card">
+            <h3>Configured Subscription Plans</h3>
+            <div id="plans-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- PAYMENT METHODS -->
+        <section id="tab-methods" class="tab-panel">
+          <div class="panel-card">
+            <h3>Configure bKash / Nagad / Rocket Numbers</h3>
+            <form id="method-form" class="form-grid">
+              <input type="hidden" id="method-id" />
+              <label>Provider
+                <select id="method-provider" class="input">
+                  <option value="BKASH">bKash</option>
+                  <option value="NAGAD">Nagad</option>
+                  <option value="ROCKET">Rocket</option>
+                </select>
+              </label>
+              <label>Label<input id="method-label" class="input" required placeholder="bKash Personal" /></label>
+              <label>Account Number<input id="method-number" class="input" required placeholder="017XXXXXXXX" /></label>
+              <label>Account Type<input id="method-type" class="input" value="Personal" required /></label>
+              <label class="span-2">Instructions<input id="method-instructions" class="input" placeholder="Use Send Money and enter TrxID in app." /></label>
+              <label class="checkbox-row"><input id="method-active" type="checkbox" checked /> Active</label>
+              <div class="form-actions span-2">
+                <button type="submit" class="btn btn-primary">Save Payment Method</button>
+                <button type="button" id="btn-method-reset" class="btn btn-outline">Reset</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel-card">
+            <h3>Active Payment Methods</h3>
+            <div id="methods-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- ANNOUNCEMENTS -->
+        <section id="tab-announcements" class="tab-panel">
+          <div class="panel-card">
+            <h3>Publish Announcement</h3>
+            <form id="announcement-form" class="form-grid">
+              <label>Title<input id="ann-title" class="input" required placeholder="e.g. Server Maintenance Notice" /></label>
+              <label>Severity
+                <select id="ann-severity" class="input">
+                  <option value="INFO">INFO</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                </select>
+              </label>
+              <label class="span-2">Message<textarea id="ann-message" class="input" rows="3" required placeholder="Write broadcast message shown in the Android app..."></textarea></label>
+              <label class="checkbox-row"><input id="ann-active" type="checkbox" checked /> Active</label>
+              <div class="form-actions span-2">
+                <button type="submit" class="btn btn-primary">Publish Announcement</button>
+              </div>
+            </form>
+          </div>
+          <div class="panel-card">
+            <h3>Published Announcements</h3>
+            <div id="announcements-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- SETTINGS & LOGS -->
+        <section id="tab-settings" class="tab-panel">
+          <div class="panel-card">
+            <h3>System Settings</h3>
+            <form id="settings-form" class="form-grid">
+              <label>App Name<input id="set-app-name" class="input" required value="SOHAN VIRTUAL SPACE" /></label>
+              <label>Owner Name<input id="set-owner-name" class="input" required value="MD SOHAN MONDOL" /></label>
+              <label>Support Contact<input id="set-support" class="input" placeholder="WhatsApp / Telegram / Gmail" /></label>
+              <label>Heartbeat Online Window (sec)<input id="set-heartbeat" class="input" type="number" min="30" max="3600" value="120" /></label>
+              <label>Min App Version Code<input id="set-min-ver" class="input" type="number" min="1" value="1" /></label>
+              <label>Latest App Version Code<input id="set-latest-ver" class="input" type="number" min="1" value="1" /></label>
+              <label>Latest Version Name<input id="set-latest-name" class="input" value="1.0" /></label>
+              <label>Private APK Download URL (https://)<input id="set-update-url" class="input" placeholder="https://..." /></label>
+              <label class="span-2">Default Payment Instructions<textarea id="set-pay-inst" class="input" rows="2"></textarea></label>
+              <label class="span-2">Maintenance Message<textarea id="set-maint-msg" class="input" rows="2"></textarea></label>
+              <label class="checkbox-row"><input id="set-maint-mode" type="checkbox" /> Enable Maintenance Mode</label>
+              <div class="form-actions span-2">
+                <button type="submit" class="btn btn-primary">Save Settings</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <h3>Authorized Admin Users (Owner Only)</h3>
+            <form id="admin-user-form" class="form-grid">
+              <label>Admin Firebase UID<input id="adm-uid" class="input" required placeholder="UID from Auth" /></label>
+              <label>Admin Gmail<input id="adm-email" class="input" required type="email" placeholder="admin@gmail.com" /></label>
+              <label>Display Name<input id="adm-name" class="input" required placeholder="Assistant Admin" /></label>
+              <label>Role
+                <select id="adm-role" class="input">
+                  <option value="ADMIN">ADMIN</option>
+                  <option value="OWNER">OWNER</option>
+                </select>
+              </label>
+              <div class="form-actions span-2">
+                <button type="submit" class="btn btn-primary">Add / Update Admin</button>
+              </div>
+            </form>
+            <div id="admins-table" class="table-wrap"></div>
+          </div>
+
+          <div class="panel-card">
+            <h3>Immutable Admin Activity Logs</h3>
+            <div id="logs-table" class="table-wrap"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Modal Dialog -->
+    <div id="modal-overlay" class="modal-overlay hidden">
+      <div class="modal-card">
+        <div class="card-header">
+          <h3 id="modal-title">Details</h3>
+          <button id="modal-close" class="btn btn-outline btn-sm">Close</button>
+        </div>
+        <div id="modal-body"></div>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

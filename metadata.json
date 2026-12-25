@@ -1,0 +1,6 @@
+{
+  "name": "Sohan Space",
+  "description": "Private BIGO multi-account companion with subscription management, manual bKash/Nagad/Rocket verification, and a separate web admin control panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
