@@ -36,28 +36,29 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare CI debug signing key
+      - name: Restore stable Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::Missing repository secret ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sohan-upload-key.p12"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/sohan-upload-key.p12" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
 
       - name: Verify Firebase Android configuration
         shell: bash
         run: |
           if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json. Download the Android configuration file from Firebase Console and add it to app/google-services.json in this repository."
+            echo "::error::Missing app/google-services.json."
             exit 1
           fi
           echo "Firebase Android configuration found."
 
-      - name: Build debug APK
+      - name: Build debug APK with stable signing
         run: gradle --no-daemon assembleDebug
 
       - name: Upload APK
