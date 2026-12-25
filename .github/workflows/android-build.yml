@@ -36,14 +36,26 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Check Firebase configuration
+      - name: Prepare CI debug signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Verify Firebase Android configuration
         shell: bash
         run: |
-          if [ -f app/google-services.json ]; then
-            echo "Firebase google-services.json found."
-          else
-            echo "::warning::app/google-services.json is missing. The APK may compile, but Firebase services may not initialize at runtime. Add the Android app config from Firebase Console before distributing."
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::Missing app/google-services.json. Download the Android configuration file from Firebase Console and add it to app/google-services.json in this repository."
+            exit 1
           fi
+          echo "Firebase Android configuration found."
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
