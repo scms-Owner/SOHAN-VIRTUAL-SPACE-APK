@@ -18,10 +18,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PriceChange
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +50,7 @@ import com.example.data.Announcement
 import com.example.data.AppSettings
 import com.example.data.DIAMOND_TOPUP_NOTICE_MESSAGE
 import com.example.data.DIAMOND_TOPUP_NOTICE_TITLE
+import com.example.data.DiamondPackage
 import com.example.data.NotificationCategory
 import com.example.data.PaymentMethod
 import com.example.data.PaymentProvider
@@ -62,6 +66,8 @@ import com.example.ui.components.StatusPill
 import com.example.ui.theme.AzureGlow
 import com.example.ui.theme.ElectricViolet
 import com.example.ui.theme.MidnightSurface
+import com.example.ui.theme.StatusApproved
+import com.example.ui.theme.StatusPending
 import com.example.ui.theme.StatusRejected
 import com.example.ui.theme.SubtleBorder
 import com.example.ui.theme.TextMuted
@@ -71,7 +77,8 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 private enum class ManageSection(val label: String) {
-    PLANS("Plans"),
+    PACKAGES("Packages"),
+    PRICING("Pricing & Sync"),
     METHODS("bKash/Nagad"),
     ANNOUNCEMENTS("Notices"),
     SETTINGS("Settings"),
@@ -82,19 +89,22 @@ private enum class ManageSection(val label: String) {
 fun AdminManageTab(
     viewModel: AdminViewModel,
     users: List<UserRecord>,
+    diamondPackages: List<DiamondPackage>,
     plans: List<SubscriptionPlan>,
     methods: List<PaymentMethod>,
     announcements: List<Announcement>,
     settings: AppSettings?,
     logs: List<AdminActivityLog>,
-    isBusy: Boolean
+    isBusy: Boolean,
+    isSyncingPrices: Boolean
 ) {
-    var section by remember { mutableStateOf(ManageSection.PLANS) }
-    var editingPlan by remember { mutableStateOf<SubscriptionPlan?>(null) }
-    var showPlanDialog by remember { mutableStateOf(false) }
+    var section by remember { mutableStateOf(ManageSection.PACKAGES) }
+    var editingPackage by remember { mutableStateOf<DiamondPackage?>(null) }
+    var showPackageDialog by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<PaymentProvider?>(null) }
     var showAnnDialog by remember { mutableStateOf(false) }
     var showUserNotifDialog by remember { mutableStateOf(false) }
+    val globalMarginBdt = settings?.globalMarginBdt ?: 0L
     val dateFmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
 
     LazyColumn(
@@ -115,45 +125,89 @@ fun AdminManageTab(
         }
 
         when (section) {
-            ManageSection.PLANS -> {
+            ManageSection.PACKAGES -> {
                 item {
                     GradientPrimaryButton(
-                        text = "Add New Plan",
+                        text = "Add Diamond Package",
                         icon = Icons.Rounded.Add,
-                        onClick = { editingPlan = null; showPlanDialog = true }
+                        onClick = { editingPackage = null; showPackageDialog = true }
                     )
                 }
-                if (plans.isEmpty()) {
+                if (diamondPackages.isEmpty()) {
                     item {
                         EmptyStateCard(
-                            icon = Icons.Rounded.CreditCard,
-                            title = "No Plans Yet",
-                            message = "Tap 'Initialize Defaults' on Overview or add your custom Monthly / 3M / 6M / Yearly plans here."
+                            icon = Icons.Rounded.Diamond,
+                            title = "No Diamond Packages Yet",
+                            message = "Add BIGO Diamond packages here. Final Selling Price = BotX Customer Selling Price + Margin."
                         )
                     }
                 } else {
-                    items(plans, key = { it.id }) { plan ->
+                    items(diamondPackages, key = { it.id }) { pkg ->
+                        val effMargin = pkg.effectiveMarginBdt(globalMarginBdt)
+                        val finalPrice = pkg.computedFinalPriceBdt(globalMarginBdt)
                         GlassCard {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(plan.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                    Text("৳${plan.priceBdt} • ${plan.durationDays} days", style = MaterialTheme.typography.bodySmall, color = AzureGlow)
-                                    if (plan.description.isNotBlank()) {
-                                        Text(plan.description, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(pkg.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                        Text("${pkg.diamondQuantity} Diamonds", style = MaterialTheme.typography.bodySmall, color = AzureGlow)
                                     }
+                                    StatusPill(if (pkg.active) "ON" else "OFF", if (pkg.active) "ACTIVE" else "OFFLINE")
                                 }
-                                StatusPill(if (plan.active) "ON" else "OFF", if (plan.active) "ACTIVE" else "OFFLINE")
-                                IconButton(onClick = { editingPlan = plan; showPlanDialog = true }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit plan", tint = AzureGlow)
+                                HorizontalDivider(color = SubtleBorder.copy(alpha = 0.55f))
+                                InfoRow("Base Customer Price", "৳${pkg.botxCustomerPriceBdt}")
+                                InfoRow(
+                                    if (pkg.useIndividualMargin) "Individual Margin" else "Global Margin",
+                                    "৳$effMargin",
+                                    StatusPending
+                                )
+                                InfoRow("Final Selling Price", "৳$finalPrice", StatusApproved)
+                                InfoRow("Availability", if (pkg.inStock) "In Stock" else "Out of Stock", if (pkg.inStock) StatusApproved else StatusRejected)
+                                if (pkg.vertexVariationId.isNotBlank()) {
+                                    InfoRow("Vertex Variation", "${pkg.vertexProductId}:${pkg.vertexVariationId}", TextMuted)
+                                } else if (pkg.botxProductCode.isNotBlank()) {
+                                    InfoRow("API Mapping", pkg.botxProductCode, TextMuted)
                                 }
-                                IconButton(onClick = { viewModel.deletePlan(plan.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete plan", tint = StatusRejected)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Switch(
+                                            checked = pkg.active,
+                                            onCheckedChange = { viewModel.toggleDiamondPackage(pkg.id, it) }
+                                        )
+                                        Text(if (pkg.active) "Active" else "Hidden", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                                    }
+                                    Row {
+                                        IconButton(onClick = { editingPackage = pkg; showPackageDialog = true }) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Edit package", tint = AzureGlow)
+                                        }
+                                        IconButton(onClick = { viewModel.deleteDiamondPackage(pkg.id) }) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete package", tint = StatusRejected)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            ManageSection.PRICING -> {
+                item {
+                    GlobalMarginAndSyncCard(
+                        settings = settings,
+                        diamondPackages = diamondPackages,
+                        isBusy = isBusy,
+                        isSyncingPrices = isSyncingPrices,
+                        dateFmt = dateFmt,
+                        viewModel = viewModel
+                    )
+                }
+            }
+
 
             ManageSection.METHODS -> {
                 items(PaymentProvider.entries) { provider ->
@@ -261,14 +315,26 @@ fun AdminManageTab(
         }
     }
 
-    if (showPlanDialog) {
-        PlanEditorDialog(
-            plan = editingPlan,
+    if (showPackageDialog) {
+        DiamondPackageEditorDialog(
+            pkg = editingPackage,
+            globalMarginBdt = globalMarginBdt,
             isBusy = isBusy,
-            onDismiss = { showPlanDialog = false },
-            onSave = { name, days, price, desc, feat, active, sort ->
-                viewModel.savePlan(editingPlan?.id, name, days, price, desc, feat, active, sort) {
-                    showPlanDialog = false
+            onDismiss = { showPackageDialog = false },
+            onSave = { name, qty, basePrice, useInd, indMargin, code, active, sort ->
+                viewModel.saveDiamondPackage(
+                    existingId = editingPackage?.id,
+                    name = name,
+                    diamondQuantity = qty,
+                    botxCustomerPriceBdt = basePrice,
+                    useIndividualMargin = useInd,
+                    individualMarginBdt = indMargin,
+                    globalMarginBdt = globalMarginBdt,
+                    botxProductCode = code,
+                    active = active,
+                    sortOrder = sort
+                ) {
+                    showPackageDialog = false
                 }
             }
         )
@@ -314,8 +380,147 @@ fun AdminManageTab(
 }
 
 @Composable
+private fun GlobalMarginAndSyncCard(
+    settings: AppSettings?,
+    diamondPackages: List<DiamondPackage>,
+    isBusy: Boolean,
+    isSyncingPrices: Boolean,
+    dateFmt: SimpleDateFormat,
+    viewModel: AdminViewModel
+) {
+    var marginText by remember(settings?.globalMarginBdt) {
+        mutableStateOf((settings?.globalMarginBdt ?: 0L).toString())
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GlassCard(borderColor = ElectricViolet.copy(alpha = 0.45f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader("Global Extra Margin", "Final Price = BotX Customer Price + Margin", Icons.Rounded.PriceChange)
+                HorizontalDivider(color = SubtleBorder.copy(alpha = 0.6f))
+                Text(
+                    "Only packages with 'Individual Margin' turned OFF will recalculate automatically when you save this global margin.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                OutlinedTextField(
+                    value = marginText,
+                    onValueChange = { marginText = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Global Extra Margin (BDT)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                GradientPrimaryButton(
+                    text = "Save & Recalculate Prices",
+                    loading = isBusy,
+                    onClick = {
+                        viewModel.updateGlobalMargin(
+                            newMarginBdt = marginText.toLongOrNull() ?: 0L,
+                            existingPackages = diamondPackages,
+                            currentSettings = settings
+                        )
+                    },
+                    modifier = Modifier.height(50.dp)
+                )
+            }
+        }
+
+        GlassCard(borderColor = AzureGlow.copy(alpha = 0.45f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader("VertexBazaar API Sync", "Normal 'price' field ONLY (never reseller_price)", Icons.Rounded.Sync)
+                HorizontalDivider(color = SubtleBorder.copy(alpha = 0.6f))
+                InfoRow("API Status", if (settings?.botxApiConfigured == true) "Connected" else "Setup Pending", if (settings?.botxApiConfigured == true) StatusApproved else StatusPending)
+                InfoRow("Last Successful Sync", settings?.botxLastSyncAt?.toDate()?.let { dateFmt.format(it) } ?: "Never")
+                InfoRow("Price Mode", settings?.botxPriceModeNote ?: "VertexBazaar customer 'price' field only", AzureGlow)
+                Text(
+                    settings?.botxLastSyncStatus ?: "Set VERTEXBAZAAR_API_KEY in Secret Manager & deploy Cloud Functions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                OutlinedButton(
+                    onClick = viewModel::syncBotxPrices,
+                    enabled = !isSyncingPrices,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = AzureGlow)
+                    Text(if (isSyncingPrices) "  Syncing Prices..." else "  Sync Prices from VertexBazaar", color = AzureGlow)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiamondPackageEditorDialog(
+    pkg: DiamondPackage?,
+    globalMarginBdt: Long,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, Long, Long, Boolean, Long, String, Boolean, Long) -> Unit
+) {
+    var name by remember { mutableStateOf(pkg?.name ?: "") }
+    var qty by remember { mutableStateOf((pkg?.diamondQuantity ?: 100L).toString()) }
+    var basePrice by remember { mutableStateOf((pkg?.botxCustomerPriceBdt ?: 250L).toString()) }
+    var useIndMargin by remember { mutableStateOf(pkg?.useIndividualMargin ?: false) }
+    var indMargin by remember { mutableStateOf((pkg?.individualMarginBdt ?: 0L).toString()) }
+    var code by remember { mutableStateOf(pkg?.botxProductCode ?: "") }
+    var sort by remember { mutableStateOf((pkg?.sortOrder ?: 1L).toString()) }
+    var active by remember { mutableStateOf(pkg?.active ?: true) }
+
+    val parsedBase = basePrice.toLongOrNull() ?: 0L
+    val effMargin = if (useIndMargin) (indMargin.toLongOrNull() ?: 0L) else globalMarginBdt
+    val previewFinal = (parsedBase + effMargin).coerceAtLeast(1L)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightSurface,
+        title = { Text(if (pkg == null) "New Diamond Package" else "Edit Diamond Package", color = TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(80) }, label = { Text("Package Name") }, placeholder = { Text("e.g. 100 Diamonds") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(qty, { qty = it.filter(Char::isDigit).take(8) }, label = { Text("Diamonds") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(basePrice, { basePrice = it.filter(Char::isDigit).take(7) }, label = { Text("BotX Price (৳)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Use Individual Margin", color = TextPrimary)
+                    Switch(checked = useIndMargin, onCheckedChange = { useIndMargin = it })
+                }
+                if (useIndMargin) {
+                    OutlinedTextField(indMargin, { indMargin = it.filter(Char::isDigit).take(6) }, label = { Text("Individual Margin (৳)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                }
+                InfoRow("Final Selling Price Preview", "৳$previewFinal", StatusApproved)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(code, { code = it.trim().take(48) }, label = { Text("BotX Code (opt)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(sort, { sort = it.filter(Char::isDigit).take(4) }, label = { Text("Sort") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(0.6f), singleLine = true)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Active in Store", color = TextPrimary)
+                    Switch(checked = active, onCheckedChange = { active = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !isBusy && name.trim().length >= 2 && (qty.toLongOrNull() ?: 0L) > 0L, onClick = {
+                onSave(
+                    name,
+                    qty.toLongOrNull() ?: 0L,
+                    parsedBase,
+                    useIndMargin,
+                    indMargin.toLongOrNull() ?: 0L,
+                    code,
+                    active,
+                    sort.toLongOrNull() ?: 1L
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
 private fun AdminSettingsEditorCard(settings: AppSettings?, isBusy: Boolean, viewModel: AdminViewModel) {
-    var appName by remember(settings) { mutableStateOf(settings?.appName ?: "SOHAN VIRTUAL SPACE") }
+    var appName by remember(settings) { mutableStateOf(settings?.appName ?: "SOHAN DIAMOND STORE") }
     var ownerName by remember(settings) { mutableStateOf(settings?.ownerName ?: "MD SOHAN MONDOL") }
     var support by remember(settings) { mutableStateOf(settings?.supportContact ?: "") }
     var heartbeatSec by remember(settings) { mutableStateOf((settings?.heartbeatWindowSeconds ?: 120L).toString()) }

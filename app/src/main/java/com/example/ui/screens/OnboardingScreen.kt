@@ -86,13 +86,18 @@ fun OnboardingScreen(
         ) {
             LocalArtworkImage(
                 resId = R.drawable.img_launcher_icon_1798189404435,
-                contentDescription = "Sohan Space Emblem",
+                contentDescription = "Sohan Diamond Store Emblem",
                 modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp))
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.complete_profile_title), style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                 Text(stringResource(R.string.complete_profile_subtitle), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text(
+                    "একবার তথ্য দিলেই সাথে সাথে ডায়মন্ড অর্ডার করতে পারবেন — কোনো অ্যাডমিন অ্যাপ্রুভালের অপেক্ষা নেই।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = com.example.ui.theme.AzureGlow
+                )
             }
 
             GlassCard(borderColor = ElectricViolet.copy(alpha = 0.45f)) {

@@ -8,7 +8,11 @@ import com.example.data.AccountShortcut
 import com.example.data.AccountStatus
 import com.example.data.Announcement
 import com.example.data.AppSettings
+import com.example.data.BigoLookupResult
+import com.example.data.BotxCloudFunctionClient
 import com.example.data.DeviceCompatInfo
+import com.example.data.DiamondOrder
+import com.example.data.DiamondPackage
 import com.example.data.PaymentMethod
 import com.example.data.PaymentProvider
 import com.example.data.PaymentRecord
@@ -85,6 +89,18 @@ class MainViewModel(
     val notificationsState: StateFlow<UiState<List<UserNotification>>> = repository.observeUserNotifications(currentUserId)
         .toUiState("Failed to load notifications")
 
+    val diamondPackagesState: StateFlow<UiState<List<DiamondPackage>>> = repository.observeDiamondPackages()
+        .toUiState("Failed to load diamond packages")
+
+    val diamondOrdersState: StateFlow<UiState<List<DiamondOrder>>> = repository.observeUserDiamondOrders(currentUserId)
+        .toUiState("Failed to load diamond orders")
+
+    private val _bigoLookupResult = MutableStateFlow<BigoLookupResult?>(null)
+    val bigoLookupResult: StateFlow<BigoLookupResult?> = _bigoLookupResult.asStateFlow()
+
+    private val _isVerifyingBigo = MutableStateFlow(false)
+    val isVerifyingBigo: StateFlow<Boolean> = _isVerifyingBigo.asStateFlow()
+
     init {
         bootstrapSession()
     }
@@ -155,7 +171,7 @@ class MainViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             repository.completeRegistration(fullName, mobileNumber)
-                .onSuccess { _feedbackMessage.value = "Registration details saved. Choose a plan to submit payment." }
+                .onSuccess { _feedbackMessage.value = "রেজিস্ট্রেশন সম্পন্ন! এখন সরাসরি ডায়মন্ড অর্ডার করতে পারবেন।" }
                 .onFailure { err -> _feedbackMessage.value = friendlyFirestoreMessage(err) }
             _isBusy.value = false
         }
@@ -232,6 +248,92 @@ class MainViewModel(
             repository.deleteNotification(notificationId)
                 .onSuccess { _feedbackMessage.value = "নোটিফিকেশন মুছে ফেলা হয়েছে।" }
                 .onFailure { err -> _feedbackMessage.value = friendlyFirestoreMessage(err) }
+        }
+    }
+
+    fun verifyBigoId(bigoId: String, productId: String = "") {
+        val clean = bigoId.trim()
+        if (clean.length < 2) {
+            _feedbackMessage.value = "সঠিক BIGO ID লিখুন।"
+            return
+        }
+        viewModelScope.launch {
+            _isVerifyingBigo.value = true
+            _bigoLookupResult.value = BotxCloudFunctionClient.verifyBigoId(clean, productId)
+            _isVerifyingBigo.value = false
+        }
+    }
+
+    fun clearBigoLookup() {
+        _bigoLookupResult.value = null
+    }
+
+    fun createDiamondOrder(
+        user: UserRecord,
+        pkg: DiamondPackage,
+        globalMarginBdt: Long,
+        bigoId: String,
+        paymentMethod: PaymentProvider,
+        transactionId: String,
+        senderNumber: String,
+        paidAmountBdt: Long,
+        submitPaymentNow: Boolean,
+        onSuccess: () -> Unit
+    ) {
+        voidUserAndMargin(user, globalMarginBdt)
+        viewModelScope.launch {
+            _isBusy.value = true
+            BotxCloudFunctionClient.createVerifiedDiamondOrder(
+                packageId = pkg.id,
+                bigoId = bigoId,
+                paymentMethod = paymentMethod,
+                transactionId = transactionId,
+                senderNumber = senderNumber,
+                paidAmountBdt = paidAmountBdt,
+                submitPaymentNow = submitPaymentNow
+            ).onSuccess {
+                _bigoLookupResult.value = null
+                _feedbackMessage.value = if (submitPaymentNow) {
+                    "অর্ডার সাবমিট হয়েছে! অ্যাডমিন পেমেন্ট যাচাই করে ডায়মন্ড পাঠাবেন।"
+                } else {
+                    "অর্ডার তৈরি হয়েছে। পেমেন্ট করে My Orders থেকে TrxID দিন।"
+                }
+                onSuccess()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.message?.takeIf { it.isNotBlank() } ?: friendlyFirestoreMessage(err)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    private fun voidUserAndMargin(user: UserRecord, globalMarginBdt: Long) {
+        // Server reads authoritative user profile and margin snapshot directly from Firestore.
+        user.id; globalMarginBdt
+    }
+
+    fun submitOrderPaymentProof(
+        orderId: String,
+        paymentMethod: PaymentProvider,
+        transactionId: String,
+        senderNumber: String,
+        paidAmountBdt: Long,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.submitOrderPaymentProof(
+                orderId = orderId,
+                paymentMethod = paymentMethod,
+                transactionId = transactionId,
+                senderNumber = senderNumber,
+                paidAmountBdt = paidAmountBdt
+            ).onSuccess {
+                _feedbackMessage.value = "পেমেন্ট তথ্য জমা হয়েছে! অ্যাডমিন যাচাই করে ডায়মন্ড পাঠাবেন।"
+                onSuccess()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.message?.takeIf { it.isNotBlank() } ?: friendlyFirestoreMessage(err)
+            }
+            _isBusy.value = false
         }
     }
 

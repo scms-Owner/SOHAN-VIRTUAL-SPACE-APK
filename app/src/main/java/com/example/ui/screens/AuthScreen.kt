@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,7 +71,8 @@ import com.example.ui.theme.TextSecondary
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -93,7 +96,7 @@ fun AuthScreen(
     Box(modifier = Modifier.fillMaxSize().background(ObsidianBlack)) {
         LocalArtworkImage(
             resId = R.drawable.img_cosmic_bg_1798189425923,
-            contentDescription = "Sohan Virtual Space dark gradient background",
+            contentDescription = "Sohan Diamond Store dark gradient background",
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -120,7 +123,30 @@ fun AuthScreen(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(12.dp))
+            if (onBack != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("auth_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to Store",
+                            tint = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = "Back to Store",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextSecondary
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+            }
 
             AnimatedVisibility(
                 visible = visible,
@@ -139,7 +165,7 @@ fun AuthScreen(
                     ) {
                         LocalArtworkImage(
                             resId = R.drawable.img_launcher_icon_1798189404435,
-                            contentDescription = "Sohan Virtual Space Logo",
+                            contentDescription = "Sohan Diamond Store Logo",
                             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp))
                         )
                     }
@@ -164,9 +190,9 @@ fun AuthScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        FeaturePill(Icons.Rounded.Layers, "Dual Space", Modifier.weight(1f))
+                        FeaturePill(Icons.Rounded.Diamond, "Top-Up", Modifier.weight(1f))
                         FeaturePill(Icons.Rounded.VerifiedUser, "Verified", Modifier.weight(1f))
-                        FeaturePill(Icons.Rounded.Bolt, "Ad-Free", Modifier.weight(1f))
+                        FeaturePill(Icons.Rounded.Bolt, "Fast", Modifier.weight(1f))
                     }
                 }
             }
@@ -189,11 +215,11 @@ fun AuthScreen(
                                     .background(ElectricViolet.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = AzureGlow, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.ShoppingBag, contentDescription = null, tint = AzureGlow, modifier = Modifier.size(18.dp))
                             }
                             Column {
-                                Text("Member Access", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                Text("Sign in with your Gmail account to register or access your subscription.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text("Sign In to Order Diamonds", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                Text("অর্ডার করতে ও অর্ডার হিস্টোরি দেখতে Google দিয়ে সাইন-ইন করুন। কোনো অ্যাডমিন অ্যাপ্রুভালের অপেক্ষা নেই।", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                         }
 
@@ -240,7 +266,7 @@ fun AuthScreen(
                         )
 
                         Text(
-                            text = "No passwords stored. Accounts require admin payment verification before Virtual Space access unlocks.",
+                            text = "Browsing the store is free. Your account activates immediately for BIGO diamond top-up requests — admin only approves completed top-up orders.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMuted,
                             textAlign = TextAlign.Center,

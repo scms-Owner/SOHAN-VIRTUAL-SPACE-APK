@@ -139,6 +139,22 @@ class AdminRepository(
             }
             .catch { e -> logStreamError(e, OperationType.LIST, "admin_activity_logs"); throw e }
 
+    fun observeAllDiamondPackages(): Flow<List<DiamondPackage>> =
+        db.collection("diamond_packages").snapshots()
+            .map { snap ->
+                snap.toObjects(DiamondPackage::class.java, com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.sortOrder }
+            }
+            .catch { e -> logStreamError(e, OperationType.LIST, "diamond_packages"); throw e }
+
+    fun observeAllDiamondOrders(): Flow<List<DiamondOrder>> =
+        db.collection("diamond_orders").snapshots()
+            .map { snap ->
+                snap.toObjects(DiamondOrder::class.java, com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            }
+            .catch { e -> logStreamError(e, OperationType.LIST, "diamond_orders"); throw e }
+
     private suspend fun writeLog(action: String, targetType: String, targetId: String, details: String) {
         runCatching {
             val (uid, email) = requireOwner()
@@ -214,17 +230,21 @@ class AdminRepository(
         batch.set(
             db.collection("app_settings").document("global"),
             mapOf(
-                "appName" to "SOHAN VIRTUAL SPACE",
+                "appName" to "SOHAN DIAMOND STORE",
                 "ownerName" to "MD SOHAN MONDOL",
                 "supportContact" to "WhatsApp: $HELP_CENTER_WHATSAPP_LOCAL",
                 "maintenanceMode" to false,
-                "maintenanceMessage" to "Scheduled system upgrade in progress. Please check back soon.",
+                "maintenanceMessage" to "Scheduled store maintenance in progress. Please check back soon.",
                 "minAppVersionCode" to 1L,
                 "latestAppVersionCode" to 1L,
                 "latestAppVersionName" to "1.0",
                 "updateDownloadUrl" to "",
                 "heartbeatWindowSeconds" to 120L,
-                "paymentInstructions" to "Update placeholder payment numbers in Manage → Payment Methods before onboarding customers.",
+                "paymentInstructions" to "Send Money to our Personal bKash/Nagad/Rocket number, then submit your Transaction ID in your order.",
+                "globalMarginBdt" to 0L,
+                "botxApiConfigured" to false,
+                "botxLastSyncStatus" to "Set VERTEXBAZAAR_API_KEY in Secret Manager & deploy functions",
+                "botxPriceModeNote" to "VertexBazaar customer 'price' field only (never reseller_price)",
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
@@ -566,6 +586,201 @@ class AdminRepository(
             writeLog("DELETE_ANNOUNCEMENT", "announcements", id, "Removed announcement.")
         }
 
+    suspend fun saveDiamondPackage(
+        existingId: String?,
+        name: String,
+        diamondQuantity: Long,
+        botxCustomerPriceBdt: Long,
+        useIndividualMargin: Boolean,
+        individualMarginBdt: Long,
+        globalMarginBdt: Long,
+        botxProductCode: String,
+        active: Boolean,
+        sortOrder: Long
+    ): Result<Unit> {
+        val docId = existingId?.takeIf { it.isNotBlank() }
+            ?: "pkg_${diamondQuantity}_${System.currentTimeMillis() % 10000}"
+        return runAdminOp(OperationType.WRITE, "diamond_packages/$docId") {
+            requireOwner()
+            val cleanName = name.trim().take(80)
+            require(cleanName.length >= 2) { "Package name must be at least 2 characters." }
+            require(diamondQuantity in 1L..10_000_000L) { "Enter a valid diamond quantity." }
+            val safeBase = botxCustomerPriceBdt.coerceIn(0L, 10_000_000L)
+            val safeIndMargin = individualMarginBdt.coerceIn(0L, 1_000_000L)
+            val appliedMargin = if (useIndividualMargin) safeIndMargin else globalMarginBdt.coerceIn(0L, 1_000_000L)
+            val finalPrice = (safeBase + appliedMargin).coerceAtLeast(1L)
+
+            val ref = db.collection("diamond_packages").document(docId)
+            val base = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "diamondQuantity" to diamondQuantity,
+                "botxCustomerPriceBdt" to safeBase,
+                "useIndividualMargin" to useIndividualMargin,
+                "individualMarginBdt" to safeIndMargin,
+                "finalSellingPriceBdt" to finalPrice,
+                "botxProductCode" to botxProductCode.trim().take(80),
+                "active" to active,
+                "sortOrder" to sortOrder.coerceIn(0L, 1000L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingId.isNullOrBlank()) {
+                base["createdAt"] = FieldValue.serverTimestamp()
+                ref.set(base).await()
+            } else {
+                ref.update(base).await()
+            }
+            writeLog("SAVE_DIAMOND_PKG", "diamond_packages", docId, "$cleanName ($diamondQuantity💎) • Base ৳$safeBase + Margin ৳$appliedMargin = ৳$finalPrice")
+        }
+    }
+
+    suspend fun toggleDiamondPackage(packageId: String, active: Boolean): Result<Unit> =
+        runAdminOp(OperationType.UPDATE, "diamond_packages/$packageId") {
+            requireOwner()
+            db.collection("diamond_packages").document(packageId).update(
+                mapOf("active" to active, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            writeLog("TOGGLE_DIAMOND_PKG", "diamond_packages", packageId, "Set active=$active")
+        }
+
+    suspend fun deleteDiamondPackage(packageId: String): Result<Unit> =
+        runAdminOp(OperationType.DELETE, "diamond_packages/$packageId") {
+            requireOwner()
+            db.collection("diamond_packages").document(packageId).delete().await()
+            writeLog("DELETE_DIAMOND_PKG", "diamond_packages", packageId, "Deleted diamond package.")
+        }
+
+    suspend fun updateGlobalMarginAndRecalculate(
+        newGlobalMarginBdt: Long,
+        existingPackages: List<DiamondPackage>,
+        currentSettings: AppSettings?
+    ): Result<Unit> = runAdminOp(OperationType.UPDATE, "app_settings/global") {
+        requireOwner()
+        val safeMargin = newGlobalMarginBdt.coerceIn(0L, 1_000_000L)
+        val batch = db.batch()
+        val settingsRef = db.collection("app_settings").document("global")
+        if (currentSettings != null) {
+            batch.update(
+                settingsRef,
+                mapOf(
+                    "globalMarginBdt" to safeMargin,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        } else {
+            batch.set(
+                settingsRef,
+                mapOf(
+                    "appName" to "SOHAN DIAMOND STORE",
+                    "ownerName" to "MD SOHAN MONDOL",
+                    "supportContact" to "WhatsApp: $HELP_CENTER_WHATSAPP_LOCAL",
+                    "maintenanceMode" to false,
+                    "maintenanceMessage" to "",
+                    "minAppVersionCode" to 1L,
+                    "latestAppVersionCode" to 1L,
+                    "latestAppVersionName" to "1.0",
+                    "updateDownloadUrl" to "",
+                    "heartbeatWindowSeconds" to 120L,
+                    "paymentInstructions" to "",
+                    "globalMarginBdt" to safeMargin,
+                    "botxApiConfigured" to false,
+                    "botxLastSyncStatus" to "Set VERTEXBAZAAR_API_KEY in Secret Manager & deploy functions",
+                    "botxPriceModeNote" to "VertexBazaar customer 'price' field only (never reseller_price)",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        existingPackages.filter { !it.useIndividualMargin }.forEach { pkg ->
+            val finalPrice = (pkg.botxCustomerPriceBdt.coerceAtLeast(0L) + safeMargin).coerceAtLeast(1L)
+            batch.update(
+                db.collection("diamond_packages").document(pkg.id),
+                mapOf(
+                    "finalSellingPriceBdt" to finalPrice,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
+        writeLog("UPDATE_GLOBAL_MARGIN", "app_settings", "global", "Global margin set to ৳$safeMargin")
+    }
+
+    /**
+     * Atomically updates a Diamond Order inside a Firestore Transaction to prevent duplicate
+     * approvals and preserve immutable order snapshots. Sends a real-time notification to the buyer.
+     */
+    suspend fun updateDiamondOrderStatus(
+        orderId: String,
+        newStatus: DiamondOrderStatus,
+        adminNote: String,
+        rejectionReason: String
+    ): Result<Unit> = runAdminOp(OperationType.UPDATE, "diamond_orders/$orderId") {
+        val (_, adminEmail) = requireOwner()
+        val orderRef = db.collection("diamond_orders").document(orderId)
+
+        var targetUserId = ""
+        var pkgName = ""
+        var bigoId = ""
+        var diamonds = 0L
+        val cleanNote = adminNote.trim().take(500)
+        val cleanReason = rejectionReason.trim().take(500)
+
+        db.runTransaction { tx ->
+            val snap = tx.get(orderRef)
+            if (!snap.exists()) {
+                throw IllegalStateException("Order not found.")
+            }
+            val currentStatus = DiamondOrderStatus.fromRaw(snap.getString("status"))
+            if (currentStatus == DiamondOrderStatus.COMPLETED) {
+                throw IllegalStateException("Order is already Completed — duplicate approval blocked.")
+            }
+            targetUserId = snap.getString("userId").orEmpty()
+            pkgName = snap.getString("packageName").orEmpty()
+            bigoId = snap.getString("bigoId").orEmpty()
+            diamonds = (snap.get("diamondQuantity") as? Number)?.toLong() ?: 0L
+
+            val updates = mutableMapOf<String, Any>(
+                "status" to newStatus.name,
+                "adminNote" to cleanNote,
+                "rejectionReason" to (if (newStatus == DiamondOrderStatus.REJECTED) cleanReason.ifBlank { "Payment could not be verified." } else ""),
+                "reviewedBy" to adminEmail.take(120),
+                "reviewedAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (newStatus == DiamondOrderStatus.COMPLETED) {
+                updates["completedAt"] = FieldValue.serverTimestamp()
+            }
+            tx.update(orderRef, updates)
+
+            if (targetUserId.isNotBlank()) {
+                val (nTitle, nMsg, nCat) = when (newStatus) {
+                    DiamondOrderStatus.PROCESSING -> Triple(
+                        "অর্ডার প্রসেসিং হচ্ছে",
+                        "$pkgName ($diamonds💎) BIGO ID: $bigoId — আপনার পেমেন্ট যাচাই হয়েছে, ডায়মন্ড পাঠানো হচ্ছে।",
+                        NotificationCategory.SUBSCRIPTION
+                    )
+                    DiamondOrderStatus.COMPLETED -> Triple(
+                        "ডায়মন্ড অর্ডার সম্পন্ন ✅",
+                        "$pkgName ($diamonds💎) BIGO ID: $bigoId সফলভাবে পাঠানো হয়েছে। ধন্যবাদ!",
+                        NotificationCategory.TOPUP
+                    )
+                    DiamondOrderStatus.REJECTED -> Triple(
+                        "অর্ডার বাতিল করা হয়েছে",
+                        "$pkgName (BIGO ID: $bigoId) অর্ডার বাতিল হয়েছে। কারণ: ${cleanReason.ifBlank { "পেমেন্ট যাচাই করা যায়নি।" }}",
+                        NotificationCategory.WARNING
+                    )
+                    else -> Triple(
+                        "অর্ডার স্ট্যাটাস আপডেট",
+                        "$pkgName অর্ডারের বর্তমান অবস্থা: ${newStatus.displayLabel}",
+                        NotificationCategory.INFO
+                    )
+                }
+                val notifRef = db.collection("users").document(targetUserId).collection("notifications").document()
+                tx.set(notifRef, notificationPayload(nTitle, nMsg, nCat))
+            }
+        }.await()
+
+        writeLog("ORDER_${newStatus.name}", "diamond_orders", orderId, "$pkgName ($diamonds💎) for BIGO ID $bigoId")
+    }
+
     suspend fun sendUserNotification(
         targetUid: String,
         title: String,
@@ -595,23 +810,28 @@ class AdminRepository(
         paymentInstructions: String
     ): Result<Unit> = runAdminOp(OperationType.WRITE, "app_settings/global") {
         requireOwner()
-        db.collection("app_settings").document("global").set(
-            mapOf(
-                "appName" to appName.trim().ifBlank { "SOHAN VIRTUAL SPACE" }.take(60),
-                "ownerName" to ownerName.trim().ifBlank { "MD SOHAN MONDOL" }.take(80),
-                "supportContact" to supportContact.trim().take(120),
-                "maintenanceMode" to maintenanceMode,
-                "maintenanceMessage" to maintenanceMessage.trim().take(400),
-                "minAppVersionCode" to minAppVersionCode.coerceIn(1L, 100000L),
-                "latestAppVersionCode" to latestAppVersionCode.coerceIn(1L, 100000L),
-                "latestAppVersionName" to latestAppVersionName.trim().ifBlank { "1.0" }.take(40),
-                "updateDownloadUrl" to updateDownloadUrl.trim().take(500),
-                "heartbeatWindowSeconds" to heartbeatWindowSeconds.coerceIn(30L, 3600L),
-                "paymentInstructions" to paymentInstructions.trim().take(1000),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        writeLog("UPDATE_SETTINGS", "app_settings", "global", "Updated global system settings.")
+        val ref = db.collection("app_settings").document("global")
+        val existing = ref.get().await()
+        val payload = mapOf(
+            "appName" to appName.trim().ifBlank { "SOHAN DIAMOND STORE" }.take(60),
+            "ownerName" to ownerName.trim().ifBlank { "MD SOHAN MONDOL" }.take(80),
+            "supportContact" to supportContact.trim().take(120),
+            "maintenanceMode" to maintenanceMode,
+            "maintenanceMessage" to maintenanceMessage.trim().take(400),
+            "minAppVersionCode" to minAppVersionCode.coerceIn(1L, 100000L),
+            "latestAppVersionCode" to latestAppVersionCode.coerceIn(1L, 100000L),
+            "latestAppVersionName" to latestAppVersionName.trim().ifBlank { "1.0" }.take(40),
+            "updateDownloadUrl" to updateDownloadUrl.trim().take(500),
+            "heartbeatWindowSeconds" to heartbeatWindowSeconds.coerceIn(30L, 3600L),
+            "paymentInstructions" to paymentInstructions.trim().take(1000),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (existing.exists()) {
+            ref.update(payload).await()
+        } else {
+            ref.set(payload).await()
+        }
+        writeLog("UPDATE_SETTINGS", "app_settings", "global", "Updated global store settings.")
     }
 
     private suspend fun runAdminOp(

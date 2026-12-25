@@ -1,6 +1,6 @@
 {
-  "name": "Sohan Space",
-  "description": "Private BIGO multi-account companion with subscription management, manual bKash/Nagad/Rocket verification, and a separate web admin control panel.",
+  "name": "Sohan Diamond Store",
+  "description": "BIGO LIVE Diamond Top-Up store with manual bKash/Nagad/Rocket payment verification, immutable order tracking, real-time notifications, BotX Bazaar Cloud Functions integration scaffold, and owner admin panel.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

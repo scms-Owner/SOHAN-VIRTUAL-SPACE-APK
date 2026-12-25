@@ -206,6 +206,57 @@ service cloud.firestore {
              data.updateDownloadUrl is string && data.updateDownloadUrl.size() <= 500 &&
              data.heartbeatWindowSeconds is int && data.heartbeatWindowSeconds >= 30 && data.heartbeatWindowSeconds <= 3600 &&
              data.paymentInstructions is string && data.paymentInstructions.size() <= 1000 &&
+             (!('globalMarginBdt' in data) || (data.globalMarginBdt is int && data.globalMarginBdt >= 0 && data.globalMarginBdt <= 1000000)) &&
+             (!('botxApiConfigured' in data) || data.botxApiConfigured is bool) &&
+             isValidOptionalPastTimestamp(data, 'botxLastSyncAt') &&
+             (!('botxLastSyncStatus' in data) || (data.botxLastSyncStatus is string && data.botxLastSyncStatus.size() <= 200)) &&
+             (!('botxPriceModeNote' in data) || (data.botxPriceModeNote is string && data.botxPriceModeNote.size() <= 300)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDiamondPackage(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.diamondQuantity is int && data.diamondQuantity >= 1 && data.diamondQuantity <= 10000000 &&
+             data.botxCustomerPriceBdt is int && data.botxCustomerPriceBdt >= 0 && data.botxCustomerPriceBdt <= 10000000 &&
+             data.useIndividualMargin is bool &&
+             data.individualMarginBdt is int && data.individualMarginBdt >= 0 && data.individualMarginBdt <= 1000000 &&
+             data.finalSellingPriceBdt is int && data.finalSellingPriceBdt >= 1 && data.finalSellingPriceBdt <= 10000000 &&
+             data.finalSellingPriceBdt >= data.botxCustomerPriceBdt &&
+             data.botxProductCode is string && data.botxProductCode.size() <= 80 &&
+             (!('vertexProductId' in data) || (data.vertexProductId is string && data.vertexProductId.size() <= 80)) &&
+             (!('vertexVariationId' in data) || (data.vertexVariationId is string && data.vertexVariationId.size() <= 80)) &&
+             (!('inStock' in data) || data.inStock is bool) &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.createdAt is timestamp &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDiamondOrder(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() <= 80 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 128 &&
+             data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 80 &&
+             data.diamondQuantity is int && data.diamondQuantity >= 1 && data.diamondQuantity <= 10000000 &&
+             data.baseCustomerPriceBdt is int && data.baseCustomerPriceBdt >= 0 && data.baseCustomerPriceBdt <= 10000000 &&
+             data.marginBdt is int && data.marginBdt >= 0 && data.marginBdt <= 1000000 &&
+             data.finalPriceBdt is int && data.finalPriceBdt >= 1 && data.finalPriceBdt <= 10000000 &&
+             data.finalPriceBdt == data.baseCustomerPriceBdt + data.marginBdt &&
+             data.bigoId is string && data.bigoId.size() >= 2 && data.bigoId.size() <= 64 &&
+             data.bigoAccountName is string && data.bigoAccountName.size() <= 120 &&
+             data.bigoVerificationStatus in ['VERIFIED', 'UNVERIFIED_API_PENDING'] &&
+             data.paymentMethod in ['BKASH', 'NAGAD', 'ROCKET'] &&
+             data.transactionId is string && data.transactionId.size() <= 64 &&
+             data.senderNumber is string && data.senderNumber.size() <= 20 &&
+             data.paidAmountBdt is int && data.paidAmountBdt >= 0 && data.paidAmountBdt <= 10000000 &&
+             data.status in ['PENDING_PAYMENT', 'PAYMENT_SUBMITTED', 'PROCESSING', 'COMPLETED', 'REJECTED'] &&
+             data.adminNote is string && data.adminNote.size() <= 500 &&
+             data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
+             data.reviewedBy is string && data.reviewedBy.size() <= 120 &&
+             isValidOptionalPastTimestamp(data, 'reviewedAt') &&
+             isValidOptionalPastTimestamp(data, 'completedAt') &&
+             data.createdAt is timestamp &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -238,7 +289,7 @@ service cloud.firestore {
                        isOwner(userId) &&
                        isValidUser(incoming()) &&
                        incoming().uid == request.auth.uid &&
-                       incoming().status == 'PENDING' &&
+                       incoming().status in ['PENDING', 'APPROVED'] &&
                        incoming().statusReason == '' &&
                        incoming().activePlanId == '' &&
                        incoming().activePlanName == '' &&
@@ -381,7 +432,7 @@ service cloud.firestore {
     }
 
     match /payment_methods/{methodId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if existing().active == true || isAdmin();
       allow create: if isValidId(methodId) && isAdmin() &&
                        isValidPaymentMethod(incoming()) &&
                        incoming().createdAt <= request.time &&
@@ -432,7 +483,7 @@ service cloud.firestore {
     }
 
     match /announcements/{announcementId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if existing().active == true || isAdmin();
       allow create: if isValidId(announcementId) && isAdmin() &&
                        isValidAnnouncement(incoming()) &&
                        incoming().createdAt <= request.time &&
@@ -446,13 +497,80 @@ service cloud.firestore {
     }
 
     match /app_settings/{settingId} {
-      allow get: if isValidId(settingId) && isSignedIn();
+      allow get: if isValidId(settingId) && (settingId == 'global' || isSignedIn());
       allow list: if isAdmin();
       allow create, update: if isValidId(settingId) && isAdmin() &&
                                isValidAppSettings(incoming()) &&
                                incoming().keys().hasAll(['appName', 'ownerName', 'supportContact', 'maintenanceMode', 'maintenanceMessage', 'minAppVersionCode', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'heartbeatWindowSeconds', 'paymentInstructions', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['appName', 'ownerName', 'supportContact', 'maintenanceMode', 'maintenanceMessage', 'minAppVersionCode', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'heartbeatWindowSeconds', 'paymentInstructions', 'updatedAt']);
+                               incoming().keys().hasOnly(['appName', 'ownerName', 'supportContact', 'maintenanceMode', 'maintenanceMessage', 'minAppVersionCode', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'heartbeatWindowSeconds', 'paymentInstructions', 'globalMarginBdt', 'botxApiConfigured', 'botxLastSyncAt', 'botxLastSyncStatus', 'botxPriceModeNote', 'updatedAt']);
       allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /diamond_packages/{packageId} {
+      allow get, list: if existing().active == true || isAdmin();
+      allow create: if isValidId(packageId) && isAdmin() &&
+                       isValidDiamondPackage(incoming()) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['name', 'diamondQuantity', 'botxCustomerPriceBdt', 'useIndividualMargin', 'individualMarginBdt', 'finalSellingPriceBdt', 'botxProductCode', 'active', 'sortOrder', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'diamondQuantity', 'botxCustomerPriceBdt', 'useIndividualMargin', 'individualMarginBdt', 'finalSellingPriceBdt', 'botxProductCode', 'vertexProductId', 'vertexVariationId', 'inStock', 'active', 'sortOrder', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(packageId) && isAdmin() &&
+                       isValidDiamondPackage(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'diamondQuantity', 'botxCustomerPriceBdt', 'useIndividualMargin', 'individualMarginBdt', 'finalSellingPriceBdt', 'botxProductCode', 'vertexProductId', 'vertexVariationId', 'inStock', 'active', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    match /diamond_orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(orderId) && isSignedIn() &&
+                       isValidDiamondOrder(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status in ['PENDING_PAYMENT', 'PAYMENT_SUBMITTED'] &&
+                       incoming().bigoVerificationStatus == 'UNVERIFIED_API_PENDING' &&
+                       incoming().bigoAccountName == '' &&
+                       incoming().adminNote == '' &&
+                       incoming().rejectionReason == '' &&
+                       incoming().reviewedBy == '' &&
+                       !('reviewedAt' in incoming()) &&
+                       !('completedAt' in incoming()) &&
+                       (incoming().status == 'PENDING_PAYMENT' || (incoming().transactionId.size() >= 4 && incoming().senderNumber.size() >= 6 && incoming().paidAmountBdt >= 1)) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userEmail', 'packageId', 'packageName', 'diamondQuantity', 'baseCustomerPriceBdt', 'marginBdt', 'finalPriceBdt', 'bigoId', 'bigoAccountName', 'bigoVerificationStatus', 'paymentMethod', 'transactionId', 'senderNumber', 'paidAmountBdt', 'status', 'adminNote', 'rejectionReason', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'packageId', 'packageName', 'diamondQuantity', 'baseCustomerPriceBdt', 'marginBdt', 'finalPriceBdt', 'bigoId', 'bigoAccountName', 'bigoVerificationStatus', 'paymentMethod', 'transactionId', 'senderNumber', 'paidAmountBdt', 'status', 'adminNote', 'rejectionReason', 'reviewedBy', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(orderId) && isSignedIn() &&
+                       isValidDiamondOrder(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().packageId == existing().packageId &&
+                       incoming().packageName == existing().packageName &&
+                       incoming().diamondQuantity == existing().diamondQuantity &&
+                       incoming().baseCustomerPriceBdt == existing().baseCustomerPriceBdt &&
+                       incoming().marginBdt == existing().marginBdt &&
+                       incoming().finalPriceBdt == existing().finalPriceBdt &&
+                       incoming().bigoId == existing().bigoId &&
+                       incoming().bigoAccountName == existing().bigoAccountName &&
+                       incoming().bigoVerificationStatus == existing().bigoVerificationStatus &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() &&
+                           existing().status != 'COMPLETED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'rejectionReason', 'reviewedBy', 'reviewedAt', 'completedAt', 'updatedAt'])
+                         ) ||
+                         (existing().userId == request.auth.uid &&
+                           existing().status == 'PENDING_PAYMENT' &&
+                           incoming().status == 'PAYMENT_SUBMITTED' &&
+                           incoming().transactionId.size() >= 4 &&
+                           incoming().senderNumber.size() >= 6 &&
+                           incoming().paidAmountBdt >= 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'transactionId', 'senderNumber', 'paidAmountBdt', 'status', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // Server-issued BIGO ID verification proofs (written exclusively by Cloud Functions Admin SDK)
+    match /bigo_verifications/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list, create, update, delete: if false;
     }
 
     match /admin_users/{adminUid} {

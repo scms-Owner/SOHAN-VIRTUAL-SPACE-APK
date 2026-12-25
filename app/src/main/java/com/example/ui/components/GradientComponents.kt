@@ -151,8 +151,9 @@ fun StatusPill(
     modifier: Modifier = Modifier
 ) {
     val (fg, bg) = when (tone.uppercase()) {
-        "APPROVED", "ACTIVE", "ONLINE", "SUCCESS" -> StatusApproved to StatusApprovedBg.copy(alpha = 0.65f)
-        "PENDING", "PAYMENT_PENDING", "WARNING" -> StatusPending to StatusPendingBg.copy(alpha = 0.65f)
+        "APPROVED", "ACTIVE", "ONLINE", "SUCCESS", "COMPLETED", "VERIFIED" -> StatusApproved to StatusApprovedBg.copy(alpha = 0.65f)
+        "PENDING", "PAYMENT_PENDING", "PENDING_PAYMENT", "PAYMENT_SUBMITTED", "WARNING" -> StatusPending to StatusPendingBg.copy(alpha = 0.65f)
+        "PROCESSING", "INFO", "UNVERIFIED_API_PENDING" -> StatusInfo to StatusInfoBg.copy(alpha = 0.65f)
         "REJECTED", "SUSPENDED", "EXPIRED", "CANCELLED", "CRITICAL", "OFFLINE" -> StatusRejected to StatusRejectedBg.copy(alpha = 0.65f)
         else -> StatusInfo to StatusInfoBg.copy(alpha = 0.65f)
     }

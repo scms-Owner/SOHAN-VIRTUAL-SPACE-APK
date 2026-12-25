@@ -23,16 +23,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CreditCard
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.rounded.CreditCard
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,28 +74,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AccountStatus
 import com.example.data.AdminRepository
 import com.example.data.DeviceCompatHelper
+import com.example.data.DiamondOrderStatus
 import com.example.data.LocalNotificationHelper
 import com.example.data.OWNER_EMAIL
 import com.example.data.SohanRepository
 import com.example.data.UiState
 import com.example.ui.AdminViewModel
+import com.example.ui.GuestShell
 import com.example.ui.MainViewModel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.LocalArtworkImage
 import com.example.ui.screens.AccountStatusGateCard
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.DiamondOrdersScreen
+import com.example.ui.screens.DiamondStoreScreen
 import com.example.ui.screens.ForceUpdateScreen
 import com.example.ui.screens.MaintenanceScreen
 import com.example.ui.screens.NotificationsSheet
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OptionalUpdateBanner
-import com.example.ui.screens.PaymentHistoryScreen
-import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.ProfileScreen
-import com.example.ui.screens.SpaceDashboardScreen
+import com.example.ui.screens.StorePaymentsScreen
 import com.example.ui.signOutUser
 import com.example.ui.theme.AzureGlow
 import com.example.ui.theme.ElectricViolet
@@ -121,25 +124,29 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppTab(
+internal enum class AppTab(
     val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
 ) {
-    SPACE(R.string.nav_home, Icons.Rounded.Layers, Icons.Outlined.Layers, "nav_space"),
-    PLANS(R.string.nav_plans, Icons.Rounded.CreditCard, Icons.Outlined.CreditCard, "nav_plans"),
-    PAYMENTS(R.string.nav_payments, Icons.Rounded.History, Icons.Outlined.History, "nav_payments"),
+    STORE(R.string.nav_store, Icons.Rounded.Diamond, Icons.Outlined.Diamond, "nav_store"),
+    ORDERS(R.string.nav_orders, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong, "nav_orders"),
+    PAYMENTS(R.string.nav_payments, Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet, "nav_payments"),
     PROFILE(R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile")
 }
 
 @Composable
 private fun AppContent() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var showSignIn by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
+            if (auth.currentUser != null) {
+                showSignIn = false
+            }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
@@ -147,7 +154,18 @@ private fun AppContent() {
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        if (showSignIn) {
+            BackHandler { showSignIn = false }
+            AuthScreen(
+                onAuthSuccess = {
+                    showSignIn = false
+                    currentUser = Firebase.auth.currentUser
+                },
+                onBack = { showSignIn = false }
+            )
+        } else {
+            GuestShell(onRequestSignIn = { showSignIn = true })
+        }
     } else {
         val isVerifiedOwner = user.email.equals(OWNER_EMAIL, ignoreCase = true) && user.isEmailVerified
         key(user.uid) {
@@ -241,14 +259,17 @@ private fun AuthenticatedShell(
     val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
-    val shortcutsState by viewModel.shortcutsState.collectAsStateWithLifecycle()
+    val diamondPackagesState by viewModel.diamondPackagesState.collectAsStateWithLifecycle()
+    val diamondOrdersState by viewModel.diamondOrdersState.collectAsStateWithLifecycle()
+    val bigoLookupResult by viewModel.bigoLookupResult.collectAsStateWithLifecycle()
+    val isVerifyingBigo by viewModel.isVerifyingBigo.collectAsStateWithLifecycle()
     val deviceInfo by viewModel.deviceCompat.collectAsStateWithLifecycle()
     val heartbeatActive by viewModel.heartbeatActive.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedbackMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    var activeTab by rememberSaveable { mutableStateOf(AppTab.SPACE) }
+    var activeTab by rememberSaveable { mutableStateOf(AppTab.STORE) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var readAnnouncementIds by remember(uid) {
         mutableStateOf(LocalNotificationHelper.getReadAnnouncementIds(context, uid))
@@ -262,8 +283,8 @@ private fun AuthenticatedShell(
         }
     }
 
-    if (activeTab != AppTab.SPACE) {
-        BackHandler { activeTab = AppTab.SPACE }
+    if (activeTab != AppTab.STORE) {
+        BackHandler { activeTab = AppTab.STORE }
     }
 
     val performSignOut: () -> Unit = {
@@ -308,7 +329,7 @@ private fun AuthenticatedShell(
                 contentAlignment = Alignment.Center
             ) {
                 EmptyStateCard(
-                    icon = Icons.Rounded.Layers,
+                    icon = Icons.Rounded.Diamond,
                     title = "Connection Issue",
                     message = state.message
                 )
@@ -336,8 +357,9 @@ private fun AuthenticatedShell(
                 val payments = (paymentsState as? UiState.Success)?.data.orEmpty()
                 val announcements = (announcementsState as? UiState.Success)?.data.orEmpty()
                 val personalNotifications = (notificationsState as? UiState.Success)?.data.orEmpty()
-                val shortcuts = (shortcutsState as? UiState.Success)?.data.orEmpty()
-                val hasActiveSubscription = MainViewModel.isSubscriptionCurrentlyActive(userRecord)
+                val diamondPackages = (diamondPackagesState as? UiState.Success)?.data.orEmpty()
+                val diamondOrders = (diamondOrdersState as? UiState.Success)?.data.orEmpty()
+                val isSuspended = userRecord.accountStatusEnum() == AccountStatus.SUSPENDED
 
                 val unreadPersonalIds = personalNotifications.filter { !it.read }.map { it.id }
                 val unreadAnnouncementIds = announcements.filter { it.id !in readAnnouncementIds }.map { it.id }
@@ -461,7 +483,7 @@ private fun AuthenticatedShell(
                                 ) {
                                     LocalArtworkImage(
                                         resId = R.drawable.img_launcher_icon_1798189404435,
-                                        contentDescription = "Sohan Space",
+                                        contentDescription = "Sohan Diamond Store",
                                         modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -509,69 +531,80 @@ private fun AuthenticatedShell(
 
                                 Crossfade(targetState = activeTab, label = "tab_transition") { tab ->
                                     when (tab) {
-                                        AppTab.SPACE -> {
-                                            if (hasActiveSubscription) {
-                                                SpaceDashboardScreen(
-                                                    user = userRecord,
-                                                    deviceInfo = deviceInfo,
-                                                    shortcuts = shortcuts,
-                                                    announcements = announcements,
-                                                    heartbeatActive = heartbeatActive,
-                                                    isBusy = isBusy,
-                                                    onRefreshCompat = {
-                                                        viewModel.refreshDeviceCompat(DeviceCompatHelper.inspect(context))
-                                                        viewModel.showMessage("Device compatibility re-scanned.")
-                                                    },
-                                                    onOpenPlans = { activeTab = AppTab.PLANS },
-                                                    onAddShortcut = viewModel::addShortcut,
-                                                    onDeleteShortcut = viewModel::deleteShortcut,
-                                                    onFeedback = viewModel::showMessage
-                                                )
-                                            } else {
+                                        AppTab.STORE -> {
+                                            if (isSuspended) {
                                                 AccountStatusGateCard(
                                                     user = userRecord,
                                                     supportContact = settings?.supportContact.orEmpty(),
                                                     onFeedback = viewModel::showMessage,
-                                                    onOpenPlans = {
-                                                        activeTab = if (userRecord.status == "PAYMENT_PENDING") {
-                                                            AppTab.PAYMENTS
-                                                        } else {
-                                                            AppTab.PLANS
-                                                        }
-                                                    }
+                                                    onOpenPlans = { activeTab = AppTab.PAYMENTS }
+                                                )
+                                            } else {
+                                                DiamondStoreScreen(
+                                                    user = userRecord,
+                                                    packages = diamondPackages,
+                                                    paymentMethods = methods,
+                                                    announcements = announcements,
+                                                    settings = settings,
+                                                    bigoLookupResult = bigoLookupResult,
+                                                    isVerifyingBigo = isVerifyingBigo,
+                                                    isBusy = isBusy,
+                                                    onVerifyBigoId = viewModel::verifyBigoId,
+                                                    onClearBigoLookup = viewModel::clearBigoLookup,
+                                                    onPlaceOrder = { pkg, bigoId, method, trx, sender, amt, submitNow, done ->
+                                                        viewModel.createDiamondOrder(
+                                                            user = userRecord,
+                                                            pkg = pkg,
+                                                            globalMarginBdt = settings?.globalMarginBdt ?: 0L,
+                                                            bigoId = bigoId,
+                                                            paymentMethod = method,
+                                                            transactionId = trx,
+                                                            senderNumber = sender,
+                                                            paidAmountBdt = amt,
+                                                            submitPaymentNow = submitNow,
+                                                            onSuccess = {
+                                                                done()
+                                                                activeTab = AppTab.ORDERS
+                                                            }
+                                                        )
+                                                    },
+                                                    onFeedback = viewModel::showMessage
                                                 )
                                             }
                                         }
-                                        AppTab.PLANS -> PlansScreen(
-                                            user = userRecord,
-                                            plans = plans,
+                                        AppTab.ORDERS -> DiamondOrdersScreen(
+                                            orders = diamondOrders,
                                             paymentMethods = methods,
-                                            settings = settings,
+                                            defaultMobile = userRecord.mobileNumber,
                                             isBusy = isBusy,
-                                            onSubmitPayment = { plan, provider, trx, sender, amt, done ->
-                                                viewModel.submitPayment(
-                                                    user = userRecord,
-                                                    plan = plan,
-                                                    method = provider,
+                                            onSubmitPaymentProof = { orderId, provider, trx, sender, amt, done ->
+                                                viewModel.submitOrderPaymentProof(
+                                                    orderId = orderId,
+                                                    paymentMethod = provider,
                                                     transactionId = trx,
                                                     senderNumber = sender,
-                                                    amountBdt = amt,
-                                                    onSuccess = {
-                                                        done()
-                                                        activeTab = AppTab.PAYMENTS
-                                                    }
+                                                    paidAmountBdt = amt,
+                                                    onSuccess = done
                                                 )
                                             },
-                                            onCopyMessage = viewModel::showMessage
+                                            onFeedback = viewModel::showMessage
                                         )
-                                        AppTab.PAYMENTS -> PaymentHistoryScreen(payments = payments)
+                                        AppTab.PAYMENTS -> StorePaymentsScreen(
+                                            paymentMethods = methods,
+                                            diamondOrders = diamondOrders,
+                                            legacyPayments = payments,
+                                            settings = settings,
+                                            onFeedback = viewModel::showMessage
+                                        )
                                         AppTab.PROFILE -> ProfileScreen(
                                             user = userRecord,
                                             deviceInfo = deviceInfo,
                                             heartbeatActive = heartbeatActive,
                                             settings = settings,
                                             onSignOut = performSignOut,
-                                            onFeedback = viewModel::showMessage
+                                            onFeedback = viewModel::showMessage,
+                                            totalOrders = diamondOrders.size,
+                                            completedOrders = diamondOrders.count { it.statusEnum() == DiamondOrderStatus.COMPLETED }
                                         )
                                     }
                                 }
@@ -607,9 +640,9 @@ private fun AuthenticatedShell(
     }
 }
 
-private fun tabTitleRes(tab: AppTab): Int = when (tab) {
-    AppTab.SPACE -> R.string.nav_home
-    AppTab.PLANS -> R.string.nav_plans
+internal fun tabTitleRes(tab: AppTab): Int = when (tab) {
+    AppTab.STORE -> R.string.nav_store
+    AppTab.ORDERS -> R.string.nav_orders
     AppTab.PAYMENTS -> R.string.nav_payments
     AppTab.PROFILE -> R.string.nav_profile
 }

@@ -27,17 +27,20 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.MonitorHeart
-import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,6 +77,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AccountStatus
+import com.example.data.AppSettings
+import com.example.data.DiamondOrder
+import com.example.data.DiamondOrderStatus
 import com.example.data.LoginSessionRecord
 import com.example.data.PaymentRecord
 import com.example.data.PaymentStatus
@@ -108,7 +114,7 @@ private enum class AdminTab(
 ) {
     OVERVIEW("Home", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "admin_nav_overview"),
     USERS("Users", Icons.Rounded.Group, Icons.Outlined.Group, "admin_nav_users"),
-    PAYMENTS("Pay", Icons.Rounded.Payments, Icons.Outlined.Payments, "admin_nav_payments"),
+    ORDERS("Orders", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong, "admin_nav_orders"),
     LIVE("Live", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "admin_nav_live"),
     MANAGE("Manage", Icons.Rounded.Tune, Icons.Outlined.Tune, "admin_nav_manage")
 }
@@ -127,6 +133,9 @@ fun AdminPanelScreen(
     val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
     val logsState by viewModel.logsState.collectAsStateWithLifecycle()
+    val diamondPackagesState by viewModel.diamondPackagesState.collectAsStateWithLifecycle()
+    val diamondOrdersState by viewModel.diamondOrdersState.collectAsStateWithLifecycle()
+    val isSyncingPrices by viewModel.isSyncingPrices.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedback.collectAsStateWithLifecycle()
 
@@ -138,6 +147,8 @@ fun AdminPanelScreen(
     val announcements = (announcementsState as? UiState.Success)?.data.orEmpty()
     val settings = (settingsState as? UiState.Success)?.data
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
+    val diamondPackages = (diamondPackagesState as? UiState.Success)?.data.orEmpty()
+    val diamondOrders = (diamondOrdersState as? UiState.Success)?.data.orEmpty()
 
     var activeTab by rememberSaveable { mutableStateOf(AdminTab.OVERVIEW) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -204,7 +215,7 @@ fun AdminPanelScreen(
                     Icon(Icons.Rounded.AdminPanelSettings, contentDescription = "Admin", tint = AzureGlow, modifier = Modifier.size(22.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("ADMIN CONTROL PANEL", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("DIAMOND STORE ADMIN", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     Text(ownerEmail, style = MaterialTheme.typography.labelSmall, color = AzureGlow)
                 }
                 IconButton(onClick = onSignOut, modifier = Modifier.testTag("admin_sign_out_button")) {
@@ -216,17 +227,29 @@ fun AdminPanelScreen(
                 when (tab) {
                     AdminTab.OVERVIEW -> AdminOverviewTab(
                         users = users,
-                        payments = payments,
+                        diamondOrders = diamondOrders,
+                        settings = settings,
                         heartbeatWindow = settings?.heartbeatWindowSeconds ?: 120L,
-                        hasPlans = plans.isNotEmpty(),
+                        hasPackages = diamondPackages.isNotEmpty(),
                         isBusy = isBusy,
+                        isSyncingPrices = isSyncingPrices,
                         onInitDefaults = viewModel::initializeDefaults,
-                        onApprovePayment = { p -> viewModel.approvePayment(p, users.find { it.id == p.userId || it.uid == p.userId }, "Verified") },
-                        onRejectPayment = { p -> viewModel.rejectPayment(p, users.find { it.id == p.userId || it.uid == p.userId }, "Rejected by owner") },
-                        onOpenPayments = { activeTab = AdminTab.PAYMENTS }
+                        onSyncPrices = viewModel::syncBotxPrices,
+                        onMarkProcessing = { ord ->
+                            viewModel.updateDiamondOrderStatus(ord.id, DiamondOrderStatus.PROCESSING, "Payment verified. Delivering manually.", "")
+                        },
+                        onCompleteOrder = { ord ->
+                            viewModel.updateDiamondOrderStatus(ord.id, DiamondOrderStatus.COMPLETED, "Diamonds delivered to BIGO ID ${ord.bigoId}.", "")
+                        },
+                        onOpenOrders = { activeTab = AdminTab.ORDERS }
                     )
                     AdminTab.USERS -> AdminUsersTab(users = users, payments = payments, viewModel = viewModel)
-                    AdminTab.PAYMENTS -> AdminPaymentsTab(payments = payments, users = users, viewModel = viewModel)
+                    AdminTab.ORDERS -> AdminOrdersTab(
+                        orders = diamondOrders,
+                        legacyPayments = payments,
+                        isBusy = isBusy,
+                        viewModel = viewModel
+                    )
                     AdminTab.LIVE -> AdminLiveTab(
                         users = users,
                         sessions = sessions,
@@ -235,12 +258,14 @@ fun AdminPanelScreen(
                     AdminTab.MANAGE -> AdminManageTab(
                         viewModel = viewModel,
                         users = users,
+                        diamondPackages = diamondPackages,
                         plans = plans,
                         methods = methods,
                         announcements = announcements,
                         settings = settings,
                         logs = logs,
-                        isBusy = isBusy
+                        isBusy = isBusy,
+                        isSyncingPrices = isSyncingPrices
                     )
                 }
             }
@@ -251,36 +276,38 @@ fun AdminPanelScreen(
 @Composable
 private fun AdminOverviewTab(
     users: List<UserRecord>,
-    payments: List<PaymentRecord>,
+    diamondOrders: List<DiamondOrder>,
+    settings: AppSettings?,
     heartbeatWindow: Long,
-    hasPlans: Boolean,
+    hasPackages: Boolean,
     isBusy: Boolean,
+    isSyncingPrices: Boolean,
     onInitDefaults: () -> Unit,
-    onApprovePayment: (PaymentRecord) -> Unit,
-    onRejectPayment: (PaymentRecord) -> Unit,
-    onOpenPayments: () -> Unit
+    onSyncPrices: () -> Unit,
+    onMarkProcessing: (DiamondOrder) -> Unit,
+    onCompleteOrder: (DiamondOrder) -> Unit,
+    onOpenOrders: () -> Unit
 ) {
-    val approvedUsers = users.count { it.accountStatusEnum() == AccountStatus.APPROVED }
-    val pendingUsers = users.count { it.accountStatusEnum() in listOf(AccountStatus.PENDING, AccountStatus.PAYMENT_PENDING) }
-    val activeSubs = users.count { AdminViewModel.isSubscriptionActive(it) }
-    val suspendedUsers = users.count { it.accountStatusEnum() == AccountStatus.SUSPENDED }
     val onlineUsers = users.count { AdminViewModel.isUserOnline(it, heartbeatWindow) }
-    val pendingPayments = payments.filter { it.statusEnum() == PaymentStatus.PENDING }
-    val approvedPayments = payments.filter { it.statusEnum() == PaymentStatus.APPROVED }
-    val totalRevenue = approvedPayments.sumOf { it.amountBdt }
+    val submittedOrders = diamondOrders.filter { it.statusEnum() == DiamondOrderStatus.PAYMENT_SUBMITTED }
+    val processingOrders = diamondOrders.filter { it.statusEnum() == DiamondOrderStatus.PROCESSING }
+    val completedOrders = diamondOrders.filter { it.statusEnum() == DiamondOrderStatus.COMPLETED }
+    val totalRevenue = completedOrders.sumOf { it.finalPriceBdt }
+    val totalMargin = completedOrders.sumOf { it.marginBdt }
+    val dateFmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (!hasPlans) {
+        if (!hasPackages || settings == null) {
             item {
                 GlassCard(borderColor = ElectricViolet.copy(alpha = 0.65f)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionHeader("First-Time Setup", "Create default plans, bKash/Nagad/Rocket & settings", Icons.Rounded.RocketLaunch)
+                        SectionHeader("Store Setup", "Initialize default bKash/Nagad/Rocket, notices & settings", Icons.Rounded.RocketLaunch)
                         GradientPrimaryButton(
-                            text = "Initialize Default Plans & Methods",
+                            text = "Initialize Store Defaults",
                             loading = isBusy,
                             onClick = onInitDefaults,
                             modifier = Modifier.testTag("admin_init_defaults_button")
@@ -292,56 +319,88 @@ private fun AdminOverviewTab(
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                KpiMiniCard("Total Orders", diamondOrders.size.toString(), TextPrimary, Modifier.weight(1f))
+                KpiMiniCard("Pending Pay", submittedOrders.size.toString(), StatusPending, Modifier.weight(1f))
+                KpiMiniCard("Processing", processingOrders.size.toString(), AzureGlow, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                KpiMiniCard("Completed", completedOrders.size.toString(), StatusApproved, Modifier.weight(1f))
+                KpiMiniCard("Sales", "৳$totalRevenue", StatusApproved, Modifier.weight(1f))
+                KpiMiniCard("Margin", "৳$totalMargin", AzureGlow, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 KpiMiniCard("Total Users", users.size.toString(), TextPrimary, Modifier.weight(1f))
                 KpiMiniCard("Online Now", onlineUsers.toString(), StatusApproved, Modifier.weight(1f))
-                KpiMiniCard("Active Subs", activeSubs.toString(), AzureGlow, Modifier.weight(1f))
+                KpiMiniCard("Global +৳", "${settings?.globalMarginBdt ?: 0L}", ElectricViolet, Modifier.weight(1f))
             }
         }
+
+        // VertexBazaar Price Sync Status Card
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                KpiMiniCard("Approved", approvedUsers.toString(), StatusApproved, Modifier.weight(1f))
-                KpiMiniCard("Pending", pendingUsers.toString(), StatusPending, Modifier.weight(1f))
-                KpiMiniCard("Suspended", suspendedUsers.toString(), StatusRejected, Modifier.weight(1f))
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                KpiMiniCard("Pending Pay", pendingPayments.size.toString(), StatusPending, Modifier.weight(1f))
-                KpiMiniCard("Revenue", "৳$totalRevenue", StatusApproved, Modifier.weight(1f))
+            GlassCard(borderColor = AzureGlow.copy(alpha = 0.45f)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        SectionHeader("VertexBazaar Price Sync", "Customer 'price' field only", Icons.Rounded.Diamond)
+                        StatusPill(
+                            if (settings?.botxApiConfigured == true) "CONNECTED" else "SETUP PENDING",
+                            if (settings?.botxApiConfigured == true) "ACTIVE" else "WARNING"
+                        )
+                    }
+                    InfoRow("Last Sync", settings?.botxLastSyncAt?.toDate()?.let { dateFmt.format(it) } ?: "Never")
+                    Text(
+                        settings?.botxLastSyncStatus ?: "Set VERTEXBAZAAR_API_KEY in Secret Manager & deploy Cloud Functions",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = onSyncPrices,
+                        enabled = !isSyncingPrices,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_overview_sync_botx_button"),
+                        border = BorderStroke(1.dp, AzureGlow.copy(alpha = 0.6f))
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, tint = AzureGlow, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isSyncingPrices) "Syncing..." else "Sync Prices from VertexBazaar", color = AzureGlow)
+                    }
+                }
             }
         }
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SectionHeader("Pending Payments", "${pendingPayments.size} awaiting verification", Icons.Rounded.Payments)
-                TextButton(onClick = onOpenPayments) { Text("See All") }
+                SectionHeader("Orders Awaiting Verification", "${submittedOrders.size} payment submitted", Icons.Rounded.ReceiptLong)
+                TextButton(onClick = onOpenOrders) { Text("See All") }
             }
         }
 
-        if (pendingPayments.isEmpty()) {
+        if (submittedOrders.isEmpty()) {
             item {
-                EmptyStateCard(Icons.Rounded.Payments, "All Caught Up", "No pending bKash, Nagad, or Rocket requests right now.")
+                EmptyStateCard(Icons.Rounded.ReceiptLong, "All Caught Up", "No submitted diamond orders awaiting verification right now.")
             }
         } else {
-            items(pendingPayments.take(5), key = { it.id }) { p ->
+            items(submittedOrders.take(5), key = { it.id }) { ord ->
                 GlassCard {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(p.userName.ifBlank { p.userEmail }, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                            Text("৳${p.amountBdt}", style = MaterialTheme.typography.titleSmall, color = StatusApproved)
+                            Text("${ord.packageName} • ${ord.bigoId}", style = MaterialTheme.typography.titleSmall, color = TextPrimary, modifier = Modifier.weight(1f))
+                            Text("৳${ord.finalPriceBdt}", style = MaterialTheme.typography.titleSmall, color = StatusApproved)
                         }
-                        Text("${p.planName} • ${p.method} • TrxID: ${p.transactionId}", style = MaterialTheme.typography.labelSmall, color = AzureGlow)
+                        Text("${ord.userName.ifBlank { ord.userEmail }} • ${ord.paymentMethod} • TrxID: ${ord.transactionId}", style = MaterialTheme.typography.labelSmall, color = AzureGlow)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { onMarkProcessing(ord) },
+                                border = BorderStroke(1.dp, AzureGlow),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) { Text("Process", color = AzureGlow) }
                             Button(
-                                onClick = { onApprovePayment(p) },
+                                onClick = { onCompleteOrder(ord) },
                                 colors = ButtonDefaults.buttonColors(containerColor = StatusApproved),
                                 modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Text("Approve") }
-                            OutlinedButton(
-                                onClick = { onRejectPayment(p) },
-                                border = BorderStroke(1.dp, StatusRejected),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Text("Reject", color = StatusRejected) }
+                            ) { Text("Complete") }
                         }
                     }
                 }

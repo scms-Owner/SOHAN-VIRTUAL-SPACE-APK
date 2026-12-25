@@ -188,9 +188,9 @@ data class Announcement(
 @IgnoreExtraProperties
 data class AppSettings(
     @DocumentId val id: String = "",
-    val appName: String = "SOHAN VIRTUAL SPACE",
+    val appName: String = "SOHAN DIAMOND STORE",
     val ownerName: String = "MD SOHAN MONDOL",
-    val supportContact: String = "",
+    val supportContact: String = "WhatsApp: 01410590555",
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
     val minAppVersionCode: Long = 1L,
@@ -199,6 +199,11 @@ data class AppSettings(
     val updateDownloadUrl: String = "",
     val heartbeatWindowSeconds: Long = 120L,
     val paymentInstructions: String = "",
+    val globalMarginBdt: Long = 0L,
+    val botxApiConfigured: Boolean = false,
+    val botxLastSyncAt: Timestamp? = null,
+    val botxLastSyncStatus: String = "Set VERTEXBAZAAR_API_KEY in Secret Manager & deploy functions",
+    val botxPriceModeNote: String = "VertexBazaar customer 'price' field only (never reseller_price)",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -216,6 +221,89 @@ data class AccountShortcut(
     fun modeEnum(): ShortcutMode = ShortcutMode.fromRaw(mode)
 }
 
+enum class DiamondOrderStatus(val displayLabel: String) {
+    PENDING_PAYMENT("Pending Payment"),
+    PAYMENT_SUBMITTED("Payment Submitted"),
+    PROCESSING("Processing"),
+    COMPLETED("Completed"),
+    REJECTED("Rejected");
+
+    companion object {
+        fun fromRaw(raw: String?): DiamondOrderStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PENDING_PAYMENT
+    }
+}
+
+enum class BigoVerificationStatus(val displayLabel: String) {
+    VERIFIED("Verified"),
+    UNVERIFIED_API_PENDING("Manual Review (API Pending)");
+
+    companion object {
+        fun fromRaw(raw: String?): BigoVerificationStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNVERIFIED_API_PENDING
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DiamondPackage(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val diamondQuantity: Long = 0L,
+    val botxCustomerPriceBdt: Long = 0L,
+    val useIndividualMargin: Boolean = false,
+    val individualMarginBdt: Long = 0L,
+    val finalSellingPriceBdt: Long = 0L,
+    val botxProductCode: String = "",
+    val vertexProductId: String = "",
+    val vertexVariationId: String = "",
+    val inStock: Boolean = true,
+    val active: Boolean = true,
+    val sortOrder: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun effectiveMarginBdt(globalMarginBdt: Long): Long =
+        if (useIndividualMargin) individualMarginBdt.coerceAtLeast(0L) else globalMarginBdt.coerceAtLeast(0L)
+
+    fun computedFinalPriceBdt(globalMarginBdt: Long): Long =
+        (botxCustomerPriceBdt.coerceAtLeast(0L) + effectiveMarginBdt(globalMarginBdt)).coerceAtLeast(1L)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DiamondOrder(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userEmail: String = "",
+    val packageId: String = "",
+    val packageName: String = "",
+    val diamondQuantity: Long = 0L,
+    val baseCustomerPriceBdt: Long = 0L,
+    val marginBdt: Long = 0L,
+    val finalPriceBdt: Long = 0L,
+    val bigoId: String = "",
+    val bigoAccountName: String = "",
+    val bigoVerificationStatus: String = BigoVerificationStatus.UNVERIFIED_API_PENDING.name,
+    val paymentMethod: String = PaymentProvider.BKASH.name,
+    val transactionId: String = "",
+    val senderNumber: String = "",
+    val paidAmountBdt: Long = 0L,
+    val status: String = DiamondOrderStatus.PENDING_PAYMENT.name,
+    val adminNote: String = "",
+    val rejectionReason: String = "",
+    val reviewedBy: String = "",
+    val reviewedAt: Timestamp? = null,
+    val completedAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): DiamondOrderStatus = DiamondOrderStatus.fromRaw(status)
+    fun verificationEnum(): BigoVerificationStatus = BigoVerificationStatus.fromRaw(bigoVerificationStatus)
+    fun providerEnum(): PaymentProvider = PaymentProvider.fromRaw(paymentMethod)
+}
+
 const val HELP_CENTER_WHATSAPP_LOCAL = "01410590555"
 const val HELP_CENTER_WHATSAPP_INTL = "8801410590555"
 const val DIAMOND_TOPUP_NOTICE_TITLE = "বিগো লাইভ ডায়মন্ড টপ-আপ"
@@ -225,7 +313,7 @@ const val DIAMOND_TOPUP_NOTICE_MESSAGE =
 enum class NotificationCategory(val label: String) {
     INFO("Info"),
     PAYMENT("Payment"),
-    SUBSCRIPTION("Subscription"),
+    SUBSCRIPTION("Order"),
     TOPUP("Diamond Top-Up"),
     WARNING("Warning"),
     CRITICAL("Critical");

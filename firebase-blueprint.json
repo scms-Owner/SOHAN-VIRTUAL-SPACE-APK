@@ -176,6 +176,11 @@
         "updateDownloadUrl": { "type": "string" },
         "heartbeatWindowSeconds": { "type": "integer" },
         "paymentInstructions": { "type": "string" },
+        "globalMarginBdt": { "type": "integer", "description": "Global extra margin added to BotX customer selling price." },
+        "botxApiConfigured": { "type": "boolean", "description": "True only when trusted Cloud Function secrets are configured." },
+        "botxLastSyncAt": { "type": "string", "format": "date-time", "description": "Last successful BotX price sync timestamp." },
+        "botxLastSyncStatus": { "type": "string", "description": "Latest status message from BotX price sync." },
+        "botxPriceModeNote": { "type": "string", "description": "Confirms customer-facing price mode vs reseller price." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["appName", "ownerName", "supportContact", "maintenanceMode", "maintenanceMessage", "minAppVersionCode", "latestAppVersionCode", "latestAppVersionName", "updateDownloadUrl", "heartbeatWindowSeconds", "paymentInstructions", "updatedAt"]
@@ -236,6 +241,74 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "message", "category", "read", "createdAt", "updatedAt"]
+    },
+    "DiamondPackage": {
+      "title": "DiamondPackage",
+      "description": "BIGO LIVE Diamond package with normal customer-facing base price and admin extra margin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "diamondQuantity": { "type": "integer" },
+        "botxCustomerPriceBdt": { "type": "integer" },
+        "useIndividualMargin": { "type": "boolean" },
+        "individualMarginBdt": { "type": "integer" },
+        "finalSellingPriceBdt": { "type": "integer" },
+        "botxProductCode": { "type": "string" },
+        "vertexProductId": { "type": "string", "description": "VertexBazaar product ID from GET /api/v1/reseller/products." },
+        "vertexVariationId": { "type": "string", "description": "VertexBazaar variation ID from GET /api/v1/reseller/products/{id}." },
+        "inStock": { "type": "boolean", "description": "Availability flag synced from VertexBazaar." },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "diamondQuantity", "botxCustomerPriceBdt", "useIndividualMargin", "individualMarginBdt", "finalSellingPriceBdt", "botxProductCode", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "DiamondOrder": {
+      "title": "DiamondOrder",
+      "description": "Immutable manual BIGO Diamond top-up order snapshot and verification status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "diamondQuantity": { "type": "integer" },
+        "baseCustomerPriceBdt": { "type": "integer" },
+        "marginBdt": { "type": "integer" },
+        "finalPriceBdt": { "type": "integer" },
+        "bigoId": { "type": "string" },
+        "bigoAccountName": { "type": "string" },
+        "bigoVerificationStatus": { "type": "string", "enum": ["VERIFIED", "UNVERIFIED_API_PENDING"] },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET"] },
+        "transactionId": { "type": "string" },
+        "senderNumber": { "type": "string" },
+        "paidAmountBdt": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING_PAYMENT", "PAYMENT_SUBMITTED", "PROCESSING", "COMPLETED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "packageId", "packageName", "diamondQuantity", "baseCustomerPriceBdt", "marginBdt", "finalPriceBdt", "bigoId", "bigoAccountName", "bigoVerificationStatus", "paymentMethod", "transactionId", "senderNumber", "paidAmountBdt", "status", "adminNote", "rejectionReason", "reviewedBy", "createdAt", "updatedAt"]
+    },
+    "BigoVerification": {
+      "title": "BigoVerification",
+      "description": "Server-issued short-lived proof written exclusively by verifyBigoAccount Cloud Function.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "bigoId": { "type": "string" },
+        "nickname": { "type": "string" },
+        "productId": { "type": "string" },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "bigoId", "nickname", "verifiedAt", "expiresAt"]
     }
   },
   "firestore": {
@@ -290,6 +363,18 @@
     "/admin_activity_logs/{logId}": {
       "schema": { "$ref": "#/entities/AdminActivityLog" },
       "description": "Immutable admin audit log records."
+    },
+    "/diamond_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/DiamondPackage" },
+      "description": "Admin-managed BIGO LIVE Diamond packages (never exposes reseller pricing)."
+    },
+    "/diamond_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/DiamondOrder" },
+      "description": "Immutable BIGO Diamond order snapshots with manual verification workflow."
+    },
+    "/bigo_verifications/{userId}": {
+      "schema": { "$ref": "#/entities/BigoVerification" },
+      "description": "Server-only BIGO ID verification proofs (read by owner/admin, written exclusively by Cloud Functions)."
     }
   }
 }

@@ -213,3 +213,88 @@ test("Only admin can create user notifications; owner can read, mark read, and d
   await assertSucceeds(notifPath.update({ read: true, updatedAt: new Date(Date.now() - 500) }));
   await assertSucceeds(notifPath.delete());
 });
+
+test("Diamond packages are readable by signed-in users but writable only by admins", async () => {
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, { email: OWNER_EMAIL, email_verified: true }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+
+  const pkg = {
+    name: "100 Diamonds",
+    diamondQuantity: 100,
+    botxCustomerPriceBdt: 252,
+    useIndividualMargin: false,
+    individualMarginBdt: 0,
+    finalSellingPriceBdt: 272,
+    botxProductCode: "BIGO_100",
+    active: true,
+    sortOrder: 1,
+    createdAt: new Date(Date.now() - 1000),
+    updatedAt: new Date(Date.now() - 1000),
+  };
+
+  await assertFails(aliceDb.collection("diamond_packages").doc("pkg_100").set(pkg));
+  await assertSucceeds(ownerDb.collection("diamond_packages").doc("pkg_100").set(pkg));
+  await assertSucceeds(aliceDb.collection("diamond_packages").doc("pkg_100").get());
+});
+
+test("Diamond orders enforce immutable snapshots, prevent self-approval, and block double completion", async () => {
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, { email: OWNER_EMAIL, email_verified: true }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+
+  const order = {
+    userId: ALICE_UID,
+    userName: "Alice",
+    userEmail: "alice@gmail.com",
+    packageId: "pkg_100",
+    packageName: "100 Diamonds",
+    diamondQuantity: 100,
+    baseCustomerPriceBdt: 252,
+    marginBdt: 20,
+    finalPriceBdt: 272,
+    bigoId: "123456789",
+    bigoAccountName: "",
+    bigoVerificationStatus: "UNVERIFIED_API_PENDING",
+    paymentMethod: "BKASH",
+    transactionId: "BLX123456",
+    senderNumber: "01712345678",
+    paidAmountBdt: 272,
+    status: "PAYMENT_SUBMITTED",
+    adminNote: "",
+    rejectionReason: "",
+    reviewedBy: "",
+    createdAt: new Date(Date.now() - 1000),
+    updatedAt: new Date(Date.now() - 1000),
+  };
+
+  // Client cannot forge VERIFIED account name or mismatched price math
+  await assertFails(aliceDb.collection("diamond_orders").doc("ord_bad").set({ ...order, bigoVerificationStatus: "VERIFIED", bigoAccountName: "Fake" }));
+  await assertFails(aliceDb.collection("diamond_orders").doc("ord_bad2").set({ ...order, finalPriceBdt: 100 }));
+
+  // Valid order creation succeeds
+  await assertSucceeds(aliceDb.collection("diamond_orders").doc("ord_1").set(order));
+  // Cross-user read denied
+  await assertFails(bobDb.collection("diamond_orders").doc("ord_1").get());
+  // Self-approval denied
+  await assertFails(aliceDb.collection("diamond_orders").doc("ord_1").update({ status: "COMPLETED", updatedAt: new Date(Date.now() - 500) }));
+
+  // Admin cannot alter immutable price snapshot
+  await assertFails(ownerDb.collection("diamond_orders").doc("ord_1").update({ finalPriceBdt: 999, updatedAt: new Date(Date.now() - 500) }));
+
+  // Admin completes order once
+  await assertSucceeds(ownerDb.collection("diamond_orders").doc("ord_1").update({
+    status: "COMPLETED",
+    adminNote: "Sent manually",
+    reviewedBy: OWNER_EMAIL,
+    reviewedAt: new Date(Date.now() - 500),
+    completedAt: new Date(Date.now() - 500),
+    updatedAt: new Date(Date.now() - 500),
+  }));
+
+  // Duplicate approval/mutation on COMPLETED order is rejected
+  await assertFails(ownerDb.collection("diamond_orders").doc("ord_1").update({
+    status: "COMPLETED",
+    updatedAt: new Date(Date.now() - 400),
+  }));
+});
+

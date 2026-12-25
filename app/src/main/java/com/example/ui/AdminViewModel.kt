@@ -8,6 +8,10 @@ import com.example.data.AdminActivityLog
 import com.example.data.AdminRepository
 import com.example.data.Announcement
 import com.example.data.AppSettings
+import com.example.data.BotxCloudFunctionClient
+import com.example.data.DiamondOrder
+import com.example.data.DiamondOrderStatus
+import com.example.data.DiamondPackage
 import com.example.data.LoginSessionRecord
 import com.example.data.NotificationCategory
 import com.example.data.PaymentMethod
@@ -62,6 +66,15 @@ class AdminViewModel(
 
     val logsState: StateFlow<UiState<List<AdminActivityLog>>> =
         repository.observeAuditLogs().toUiState("Failed to load audit logs")
+
+    val diamondPackagesState: StateFlow<UiState<List<DiamondPackage>>> =
+        repository.observeAllDiamondPackages().toUiState("Failed to load diamond packages")
+
+    val diamondOrdersState: StateFlow<UiState<List<DiamondOrder>>> =
+        repository.observeAllDiamondOrders().toUiState("Failed to load diamond orders")
+
+    private val _isSyncingPrices = MutableStateFlow(false)
+    val isSyncingPrices: StateFlow<Boolean> = _isSyncingPrices.asStateFlow()
 
     private fun <T> Flow<T>.toUiState(label: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
@@ -189,6 +202,72 @@ class AdminViewModel(
         { repository.sendUserNotification(targetUid, title, message, category) },
         onDone = onDone
     )
+
+    fun saveDiamondPackage(
+        existingId: String?,
+        name: String,
+        diamondQuantity: Long,
+        botxCustomerPriceBdt: Long,
+        useIndividualMargin: Boolean,
+        individualMarginBdt: Long,
+        globalMarginBdt: Long,
+        botxProductCode: String,
+        active: Boolean,
+        sortOrder: Long,
+        onDone: () -> Unit
+    ) = launchOp(
+        "Diamond package saved!",
+        {
+            repository.saveDiamondPackage(
+                existingId, name, diamondQuantity, botxCustomerPriceBdt,
+                useIndividualMargin, individualMarginBdt, globalMarginBdt,
+                botxProductCode, active, sortOrder
+            )
+        },
+        onDone = onDone
+    )
+
+    fun toggleDiamondPackage(packageId: String, active: Boolean) = launchOp(
+        if (active) "Package activated." else "Package deactivated.",
+        { repository.toggleDiamondPackage(packageId, active) }
+    )
+
+    fun deleteDiamondPackage(packageId: String) = launchOp(
+        "Diamond package deleted.",
+        { repository.deleteDiamondPackage(packageId) }
+    )
+
+    fun updateGlobalMargin(
+        newMarginBdt: Long,
+        existingPackages: List<DiamondPackage>,
+        currentSettings: AppSettings?,
+        onDone: () -> Unit = {}
+    ) = launchOp(
+        "Global extra margin updated to ৳$newMarginBdt!",
+        { repository.updateGlobalMarginAndRecalculate(newMarginBdt, existingPackages, currentSettings) },
+        onDone = onDone
+    )
+
+    fun updateDiamondOrderStatus(
+        orderId: String,
+        newStatus: DiamondOrderStatus,
+        adminNote: String,
+        rejectionReason: String,
+        onDone: () -> Unit = {}
+    ) = launchOp(
+        "Order marked as ${newStatus.displayLabel}.",
+        { repository.updateDiamondOrderStatus(orderId, newStatus, adminNote, rejectionReason) },
+        onDone = onDone
+    )
+
+    fun syncBotxPrices() {
+        viewModelScope.launch {
+            _isSyncingPrices.value = true
+            val result = BotxCloudFunctionClient.syncBotxPrices()
+            _feedback.value = result.message
+            _isSyncingPrices.value = false
+        }
+    }
 
     fun saveSettings(
         appName: String,

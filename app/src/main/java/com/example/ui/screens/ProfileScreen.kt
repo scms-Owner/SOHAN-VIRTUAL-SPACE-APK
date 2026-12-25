@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AccountStatus
 import com.example.data.AppSettings
 import com.example.data.DeviceCompatInfo
 import com.example.data.UserRecord
@@ -64,10 +65,22 @@ fun ProfileScreen(
     heartbeatActive: Boolean,
     settings: AppSettings?,
     onSignOut: () -> Unit,
-    onFeedback: (String) -> Unit = {}
+    onFeedback: (String) -> Unit = {},
+    totalOrders: Int = 0,
+    completedOrders: Int = 0
 ) {
     val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
-    val remainingDays = MainViewModel.remainingDays(user)
+    val accountEnum = user.accountStatusEnum()
+    val customerStatusLabel = when (accountEnum) {
+        AccountStatus.SUSPENDED -> accountEnum.displayLabel
+        AccountStatus.REJECTED -> accountEnum.displayLabel
+        else -> "Active Customer"
+    }
+    val customerStatusTone = when (accountEnum) {
+        AccountStatus.SUSPENDED -> AccountStatus.SUSPENDED.name
+        AccountStatus.REJECTED -> AccountStatus.REJECTED.name
+        else -> AccountStatus.APPROVED.name
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -93,7 +106,7 @@ fun ProfileScreen(
                         Text(user.fullName.ifBlank { "Member" }, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         Text(user.email, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusPill(user.accountStatusEnum().displayLabel, user.status)
+                            StatusPill(customerStatusLabel, customerStatusTone)
                             StatusPill(if (heartbeatActive) "Online" else "Idle", if (heartbeatActive) "ONLINE" else "WARNING")
                         }
                     }
@@ -104,18 +117,12 @@ fun ProfileScreen(
         item {
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader("Account & Subscription", "Verified server-side status", Icons.Rounded.VerifiedUser)
+                    SectionHeader("Account & Orders", "Verified BIGO Diamond Store profile", Icons.Rounded.VerifiedUser)
                     HorizontalDivider(color = SubtleBorder.copy(alpha = 0.6f))
                     InfoRow("Mobile Number", user.mobileNumber.ifBlank { "Not set" })
-                    InfoRow("Account Status", user.accountStatusEnum().displayLabel)
-                    InfoRow("Subscription", user.subscriptionStatusEnum().displayLabel)
-                    InfoRow("Active Plan", user.activePlanName.ifBlank { "None" })
-                    InfoRow(
-                        "Expires On",
-                        user.subscriptionExpiryAt?.toDate()?.let { dateFormat.format(it) } ?: "—",
-                        if (remainingDays > 0) StatusApproved else StatusPending
-                    )
-                    InfoRow("Remaining Days", if (remainingDays > 0) "$remainingDays days" else "0 days", if (remainingDays > 0) AzureGlow else StatusPending)
+                    InfoRow("Account Status", customerStatusLabel)
+                    InfoRow("Total Orders", totalOrders.toString(), AzureGlow)
+                    InfoRow("Completed Orders", completedOrders.toString(), StatusApproved)
                     InfoRow("Member Since", user.createdAt?.toDate()?.let { dateFormat.format(it) } ?: "—")
                 }
             }
@@ -130,10 +137,6 @@ fun ProfileScreen(
                     InfoRow("Android OS", "Android ${deviceInfo.androidVersion} (API ${deviceInfo.sdkInt})")
                     InfoRow("App Version", "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
                     InfoRow("Latest Version", settings?.latestAppVersionName?.let { "v$it" } ?: "v${BuildConfig.VERSION_NAME}")
-                    InfoRow("BIGO LIVE", if (deviceInfo.bigoInstalled) "Installed (${deviceInfo.bigoVersionName ?: "OK"})" else "Not installed", if (deviceInfo.bigoInstalled) StatusApproved else StatusPending)
-                    InfoRow("BIGO Lite", if (deviceInfo.bigoLiteInstalled) "Installed (${deviceInfo.bigoLiteVersionName ?: "OK"})" else "Not installed", if (deviceInfo.bigoLiteInstalled) StatusApproved else TextMuted)
-                    InfoRow("Work Profile", if (deviceInfo.workProfileSupported) "Supported" else "Unavailable", if (deviceInfo.workProfileSupported) StatusApproved else StatusPending)
-                    InfoRow("Dual Apps Feature", deviceInfo.dualAppFeatureName)
                 }
             }
         }

@@ -1,17 +1,20 @@
 <resources>
-    <string name="app_name">Sohan Space</string>
-    <string name="brand_full_name">SOHAN VIRTUAL SPACE</string>
+    <string name="app_name">Sohan Diamonds</string>
+    <string name="brand_full_name">SOHAN DIAMOND STORE</string>
     <string name="brand_owner">Owned and Managed by MD SOHAN MONDOL</string>
-    <string name="brand_tagline">Secure Multi-Account BIGO Companion</string>
+    <string name="brand_tagline">Fast &amp; Trusted BIGO LIVE Diamond Top-Up</string>
     <string name="sign_in_google">Continue with Google</string>
     <string name="sign_out">Sign Out</string>
-    <string name="nav_home">Space</string>
-    <string name="nav_plans">Plans</string>
+    <string name="nav_store">Store</string>
+    <string name="nav_orders">Orders</string>
     <string name="nav_payments">Payments</string>
     <string name="nav_profile">Profile</string>
     <string name="complete_profile_title">Complete Registration</string>
-    <string name="complete_profile_subtitle">Enter your full name and mobile number to activate your customer account for review.</string>
+    <string name="complete_profile_subtitle">Enter your full name and mobile number to start ordering BIGO LIVE diamonds.</string>
     <string name="submit_payment">Submit Payment Proof</string>
+    <string name="buy_now">Buy Now</string>
+    <string name="verify_bigo_id">Verify BIGO ID</string>
+    <string name="bigo_id_hint">Enter your BIGO ID</string>
     <string name="status_pending">Account Pending Review</string>
     <string name="status_payment_pending">Payment Verification Pending</string>
     <string name="status_approved">Account Approved</string>
@@ -33,5 +36,5 @@
     <string name="notifications_enable_alerts">ডিভাইস অ্যালার্ট চালু করুন</string>
     <string name="notifications_alerts_enabled">ডিভাইস অ্যালার্ট চালু আছে</string>
     <string name="notifications_empty_title">কোনো নোটিফিকেশন নেই</string>
-    <string name="notifications_empty_body">নতুন নোটিশ, পেমেন্ট আপডেট ও অ্যাডমিন মেসেজ এখানে সাথে সাথে দেখা যাবে।</string>
+    <string name="notifications_empty_body">নতুন নোটিশ, অর্ডার আপডেট ও অ্যাডমিন মেসেজ এখানে সাথে সাথে দেখা যাবে।</string>
 </resources>

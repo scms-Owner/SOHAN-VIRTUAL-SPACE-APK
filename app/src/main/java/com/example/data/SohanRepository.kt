@@ -52,10 +52,10 @@ class SohanRepository(
 
     fun observePaymentMethods(): Flow<List<PaymentMethod>> =
         db.collection("payment_methods")
+            .whereEqualTo("active", true)
             .snapshots()
             .map { snap ->
                 snap.toObjects(PaymentMethod::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.active }
                     .sortedBy { it.sortOrder }
             }
             .catch { e -> logStreamError(e, OperationType.LIST, "payment_methods", null); throw e }
@@ -82,10 +82,10 @@ class SohanRepository(
 
     fun observeAnnouncements(): Flow<List<Announcement>> =
         db.collection("announcements")
+            .whereEqualTo("active", true)
             .snapshots()
             .map { snap ->
                 snap.toObjects(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.active }
                     .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
             }
             .catch { e -> logStreamError(e, OperationType.LIST, "announcements", null); throw e }
@@ -116,6 +116,26 @@ class SohanRepository(
                     .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
             }
             .catch { e -> logStreamError(e, OperationType.LIST, "users/$userId/notifications", userId); throw e }
+
+    fun observeDiamondPackages(): Flow<List<DiamondPackage>> =
+        db.collection("diamond_packages")
+            .whereEqualTo("active", true)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(DiamondPackage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.sortOrder }
+            }
+            .catch { e -> logStreamError(e, OperationType.LIST, "diamond_packages", null); throw e }
+
+    fun observeUserDiamondOrders(userId: String): Flow<List<DiamondOrder>> =
+        db.collection("diamond_orders")
+            .whereEqualTo("userId", userId)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(DiamondOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            }
+            .catch { e -> logStreamError(e, OperationType.LIST, "diamond_orders", userId); throw e }
 
     private fun logStreamError(error: Throwable, op: OperationType, path: String, expectedUid: String?) {
         val firestoreError = generateSequence(error) { it.cause }
@@ -151,7 +171,7 @@ class SohanRepository(
                     "fullName" to safeName,
                     "email" to safeEmail,
                     "mobileNumber" to "",
-                    "status" to AccountStatus.PENDING.name,
+                    "status" to AccountStatus.APPROVED.name,
                     "statusReason" to "",
                     "profileComplete" to false,
                     "activePlanId" to "",
@@ -533,6 +553,111 @@ class SohanRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createDiamondOrder(
+        user: UserRecord,
+        pkg: DiamondPackage,
+        globalMarginBdt: Long,
+        bigoId: String,
+        paymentMethod: PaymentProvider,
+        transactionId: String,
+        senderNumber: String,
+        paidAmountBdt: Long,
+        submitPaymentNow: Boolean
+    ): Result<String> {
+        val docPath = "diamond_orders"
+        return try {
+            val uid = requireUserId()
+            val cleanBigoId = bigoId.trim()
+            val cleanTrx = transactionId.trim().uppercase()
+            val cleanSender = senderNumber.trim()
+            require(cleanBigoId.length in 2..64) { "Enter a valid BIGO ID (2–64 characters)." }
+            require(pkg.id.isNotBlank()) { "Select a valid diamond package." }
+
+            val basePrice = pkg.botxCustomerPriceBdt.coerceAtLeast(0L)
+            val margin = pkg.effectiveMarginBdt(globalMarginBdt)
+            val finalPrice = basePrice + margin
+            require(finalPrice >= 1L) { "Package price is not configured yet." }
+
+            val orderStatus = if (submitPaymentNow) {
+                require(cleanTrx.length in 4..64) { "Transaction ID must be 4–64 characters." }
+                require(cleanSender.length in 6..20) { "Sender number must be 6–20 digits." }
+                require(paidAmountBdt in 1L..10_000_000L) { "Paid amount must be greater than 0." }
+                DiamondOrderStatus.PAYMENT_SUBMITTED
+            } else {
+                DiamondOrderStatus.PENDING_PAYMENT
+            }
+
+            val ref = db.collection("diamond_orders").document()
+            val payload = mapOf(
+                "userId" to uid,
+                "userName" to user.fullName.ifBlank { user.email.substringBefore("@") }.take(80),
+                "userEmail" to user.email.take(120),
+                "packageId" to pkg.id.take(128),
+                "packageName" to pkg.name.take(80),
+                "diamondQuantity" to pkg.diamondQuantity,
+                "baseCustomerPriceBdt" to basePrice,
+                "marginBdt" to margin,
+                "finalPriceBdt" to finalPrice,
+                "bigoId" to cleanBigoId,
+                "bigoAccountName" to "",
+                "bigoVerificationStatus" to BigoVerificationStatus.UNVERIFIED_API_PENDING.name,
+                "paymentMethod" to paymentMethod.name,
+                "transactionId" to if (submitPaymentNow) cleanTrx else "",
+                "senderNumber" to if (submitPaymentNow) cleanSender else user.mobileNumber.take(20),
+                "paidAmountBdt" to if (submitPaymentNow) paidAmountBdt else 0L,
+                "status" to orderStatus.name,
+                "adminNote" to "",
+                "rejectionReason" to "",
+                "reviewedBy" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitOrderPaymentProof(
+        orderId: String,
+        paymentMethod: PaymentProvider,
+        transactionId: String,
+        senderNumber: String,
+        paidAmountBdt: Long
+    ): Result<Unit> {
+        val docPath = "diamond_orders/$orderId"
+        return try {
+            requireUserId()
+            val cleanTrx = transactionId.trim().uppercase()
+            val cleanSender = senderNumber.trim()
+            require(orderId.isNotBlank()) { "Invalid order ID." }
+            require(cleanTrx.length in 4..64) { "Transaction ID must be 4–64 characters." }
+            require(cleanSender.length in 6..20) { "Sender number must be 6–20 digits." }
+            require(paidAmountBdt in 1L..10_000_000L) { "Paid amount must be greater than 0." }
+
+            db.collection("diamond_orders").document(orderId).update(
+                mapOf(
+                    "paymentMethod" to paymentMethod.name,
+                    "transactionId" to cleanTrx,
+                    "senderNumber" to cleanSender,
+                    "paidAmountBdt" to paidAmountBdt,
+                    "status" to DiamondOrderStatus.PAYMENT_SUBMITTED.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

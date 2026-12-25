@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Sohan Virtual Space"
+rootProject.name = "Sohan Diamond Store"
 
 include(":app")
