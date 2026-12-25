@@ -1,14 +1,15 @@
-# SOHAN VIRTUAL SPACE — Separate Web Admin Control Panel
+# SOHAN DIAMOND STORE — Separate Web Admin Control Panel
 
 This directory contains the **separate Web Admin Control Panel** connected to the **exact same Cloud Firestore database** as the customer Android app:
 
 - **Firebase Project ID**: `gen-lang-client-0125384767`
 - **Firestore Database ID**: `ai-studio-android-sohanspa-8926832b-98e9-45cb-9f1f-b015db83f3f0`
 - **Verified Owner Account**: `singer.sohanbd@gmail.com`
+- **VertexBazaar Secret Name**: `VERTEXBAZAAR_API_KEY` (stored strictly in Google Cloud Secret Manager; never inside `admin-web/`, APK, GitHub, or Firestore)
 
 ## One Database, Two Separate Systems
-- **Customer Android App** (`app/`): Customers sign in with Google, register name & mobile number, view subscription plans, submit bKash/Nagad/Rocket TrxID, track approval status, and use Android-supported BIGO multi-account launchers (BIGO LIVE, BIGO Lite, OEM Dual Apps, Work Profile, custom shortcuts). Admin controls are completely excluded from the APK.
-- **Web Admin Panel** (`admin-web/`): Owner-only web console for user management, manual payment verification, atomic subscription activation/extension, live heartbeat monitoring, plan pricing, payment numbers, announcements, maintenance mode, app version checks, admin roles, and immutable audit logs.
+- **Customer Android App** (`app/`): Opens directly to the free **SOHAN DIAMOND STORE** storefront. Customers sign in with Google to verify their BIGO ID (via `Bigo Live#134` Cloud Function), submit bKash/Nagad/Rocket TrxID, track diamond order status, and receive notifications.
+- **Web Admin Panel** (`admin-web/`): Owner/admin web console for **Diamond Orders** (payment verification, manual Processing / Complete / Reject actions, customer notifications), **Diamond Packages & Pricing** (global/individual margins in BDT, active/stock toggles, **VertexBazaar Price Sync** calling `syncBotxDiamondPrices`), plus all preserved systems (Users, Live Monitoring, Legacy Payments, Subscription Plans, Payment Methods, Announcements, Settings, Admin Roles, and immutable Audit Logs).
 
 ## How to Run / Deploy the Admin Website
 1. In **Firebase Console → Authentication → Settings → Authorized domains**, add your hosting domain (or `localhost` for local testing).

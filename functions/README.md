@@ -43,5 +43,12 @@ Deployed functions (region: `asia-south1`, default product: `Bigo Live#134`):
 - `syncBotxDiamondPrices` — admin-only manual trigger for syncing normal customer-facing `price` field (**never** `reseller_price`), matching product `#134` (`Bigo Live`) with fallback to `GET /api/v1/reseller/products/134`.
 - `scheduledBotxPriceSync` — automatically runs every 1 hour to keep package prices & stock status synced without altering existing order snapshots.
 
-## 5. Price Verification Note
-The sync parser strictly inspects the explicit `"price"` field and **refuses to substitute `"reseller_price"`**. After deploying with your real `VERTEXBAZAAR_API_KEY`, run **Sync Prices** in the Admin Panel and confirm the status message confirms updates from the `"price"` field. If your VertexBazaar account omits `"price"`, the sync safely aborts and reports it.
+## 5. Price Currency & Verification Rules
+- The sync parser strictly reads the explicit normal customer-facing `"price"` field and **never substitutes `"reseller_price"`**.
+- It **never assumes `"price"` is BDT**:
+  - Explicit `"BDT"` / `"৳"` / `"TAKA"` → stored as BDT.
+  - Explicit `"USDT"` / `"USD"` (or omitted currency when `"usdt_rate"` is provided) → converted via `Math.round(price * usdt_rate)` before storing BDT.
+  - Missing `"currency"` and `"usdt_rate"` → sync safely aborts instead of guessing.
+- `verifyBigoAccount` explicitly checks `data.ok === false` (and nested error flags) so invalid BIGO IDs are never marked verified, and clears any stale `/bigo_verifications/{uid}` proof on failure.
+- Existing orders in `diamond_orders` remain immutable snapshots; individual package margins are preserved on every sync.
+- Run local helper tests anytime with: `node --test functions/vertexBazaarHelpers.test.js`

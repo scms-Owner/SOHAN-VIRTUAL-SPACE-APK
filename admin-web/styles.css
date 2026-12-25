@@ -221,6 +221,35 @@ th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-
   padding: 22px;
 }
 
+.pill-payment_submitted, .pill-processing { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+.pill-completed, .pill-verified { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); }
+.pill-unverified_api_pending, .pill-oos { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
+
+.sync-status-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.86rem;
+  margin-bottom: 14px;
+}
+.price-preview {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 700;
+  color: #34d399;
+  font-family: "JetBrains Mono", monospace;
+}
+.nav-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 4px;
+}
+
 @media (max-width: 900px) {
   .admin-shell { grid-template-columns: 1fr; }
   .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }

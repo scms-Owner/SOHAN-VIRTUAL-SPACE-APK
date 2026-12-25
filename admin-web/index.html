@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SOHAN VIRTUAL SPACE — Admin Control Panel</title>
+    <title>SOHAN DIAMOND STORE — Admin Control Panel</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -16,8 +16,8 @@
     <!-- Unauthenticated Admin Gate -->
     <div id="auth-gate" class="auth-gate">
       <div class="auth-card">
-        <div class="brand-badge">SVS</div>
-        <h1>SOHAN VIRTUAL SPACE</h1>
+        <div class="brand-badge">SDS</div>
+        <h1>SOHAN DIAMOND STORE</h1>
         <p class="subtitle">Private Owner &amp; Admin Web Control Panel</p>
         <p class="desc">
           Connected to the exact same shared Cloud Firestore database as the customer Android app.
@@ -35,17 +35,20 @@
     <div id="admin-shell" class="admin-shell hidden">
       <aside class="sidebar">
         <div class="sidebar-header">
-          <div class="brand-badge small">SVS</div>
+          <div class="brand-badge small">SDS</div>
           <div>
-            <div class="brand-title">SOHAN SPACE</div>
+            <div class="brand-title">SOHAN DIAMONDS</div>
             <div class="brand-sub">Admin Console</div>
           </div>
         </div>
         <nav class="nav-list">
           <button class="nav-item active" data-tab="overview">Overview</button>
+          <button class="nav-item" data-tab="orders">Diamond Orders</button>
+          <button class="nav-item" data-tab="diamond-packages">Diamond Packages</button>
+          <div class="nav-divider"></div>
           <button class="nav-item" data-tab="users">Users</button>
           <button class="nav-item" data-tab="live">Live Monitoring</button>
-          <button class="nav-item" data-tab="payments">Payments</button>
+          <button class="nav-item" data-tab="payments">Legacy Payments</button>
           <button class="nav-item" data-tab="plans">Subscription Plans</button>
           <button class="nav-item" data-tab="methods">Payment Methods</button>
           <button class="nav-item" data-tab="announcements">Announcements</button>
@@ -76,7 +79,14 @@
           <div class="kpi-grid" id="kpi-grid"></div>
           <div class="panel-card">
             <div class="card-header">
-              <h3>Pending Manual Payment Requests</h3>
+              <h3>Pending BIGO Diamond Orders</h3>
+              <button class="btn btn-outline btn-sm" data-goto="orders">Manage Orders</button>
+            </div>
+            <div id="overview-pending-orders" class="table-wrap"></div>
+          </div>
+          <div class="panel-card">
+            <div class="card-header">
+              <h3>Pending Legacy Payment Requests</h3>
               <button class="btn btn-outline btn-sm" data-goto="payments">View All</button>
             </div>
             <div id="overview-pending-payments" class="table-wrap"></div>
@@ -86,6 +96,80 @@
               <h3>Expiring &amp; Expired Subscriptions</h3>
             </div>
             <div id="overview-expiry-report" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- DIAMOND ORDERS -->
+        <section id="tab-orders" class="tab-panel">
+          <div class="panel-card">
+            <div class="card-header">
+              <h3>BIGO Diamond Order Queue (Manual Delivery Only)</h3>
+              <span class="pill pill-info">No Auto Recharge</span>
+            </div>
+            <div class="toolbar">
+              <select id="order-status-filter" class="input narrow">
+                <option value="ALL">All Orders</option>
+                <option value="PAYMENT_SUBMITTED">Payment Submitted</option>
+                <option value="PROCESSING">Processing</option>
+                <option value="PENDING_PAYMENT">Pending Payment</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+              <input id="order-search" class="input" type="search" placeholder="Search BIGO ID, nickname, TrxID, sender, email, or package..." />
+            </div>
+            <div id="diamond-orders-table" class="table-wrap"></div>
+          </div>
+        </section>
+
+        <!-- DIAMOND PACKAGES & PRICING -->
+        <section id="tab-diamond-packages" class="tab-panel">
+          <div class="panel-card">
+            <div class="card-header">
+              <h3>VertexBazaar Price Sync &amp; Global Extra Margin</h3>
+              <button type="button" id="btn-sync-vertex" class="btn btn-primary btn-sm">Sync Prices from VertexBazaar</button>
+            </div>
+            <div id="vertex-sync-status" class="sync-status-box"></div>
+            <form id="global-margin-form" class="form-grid">
+              <label>Global Extra Margin (BDT)
+                <input id="global-margin-bdt" class="input" type="number" min="0" max="1000000" required value="0" />
+              </label>
+              <div class="form-actions" style="align-items:flex-end;">
+                <button type="submit" class="btn btn-success">Save Global Margin &amp; Update Store</button>
+              </div>
+              <p class="muted span-2">
+                Secret Manager key name: <code>VERTEXBAZAAR_API_KEY</code> (never stored in browser, APK, GitHub, or Firestore).
+                Only normal customer-facing <code>price</code> converted to BDT (using <code>usdt_rate</code> when applicable) is used — never <code>reseller_price</code>.
+                Existing order snapshots are never altered.
+              </p>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <h3>Create / Update Diamond Package</h3>
+            <form id="dpkg-form" class="form-grid">
+              <input type="hidden" id="dpkg-id" />
+              <label>Package Name<input id="dpkg-name" class="input" required placeholder="e.g. 100 Diamonds" /></label>
+              <label>Diamond Quantity<input id="dpkg-qty" class="input" type="number" min="1" max="10000000" required value="100" /></label>
+              <label>Normal Customer Base Price (BDT)<input id="dpkg-base-price" class="input" type="number" min="0" max="10000000" required value="252" /></label>
+              <label>Sort Order<input id="dpkg-sort" class="input" type="number" min="0" max="1000" value="1" /></label>
+              <label>Vertex Product ID<input id="dpkg-vertex-pid" class="input" value="134" placeholder="134" /></label>
+              <label>Vertex Variation ID<input id="dpkg-vertex-vid" class="input" placeholder="e.g. variation id" /></label>
+              <label>BotX / Composite Code<input id="dpkg-code" class="input" placeholder="e.g. 134:variationId" /></label>
+              <label>Individual Margin (BDT)<input id="dpkg-ind-margin" class="input" type="number" min="0" max="1000000" value="0" /></label>
+              <label class="checkbox-row"><input id="dpkg-use-ind" type="checkbox" /> Use Individual Margin (override global)</label>
+              <label class="checkbox-row"><input id="dpkg-instock" type="checkbox" checked /> In Stock</label>
+              <label class="checkbox-row"><input id="dpkg-active" type="checkbox" checked /> Active (visible in app store)</label>
+              <div id="dpkg-price-preview" class="price-preview">Final Selling Price: ৳252</div>
+              <div class="form-actions span-2">
+                <button type="submit" class="btn btn-primary">Save Diamond Package</button>
+                <button type="button" id="btn-dpkg-reset" class="btn btn-outline">Reset</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel-card">
+            <h3>Configured Diamond Packages</h3>
+            <div id="diamond-packages-table" class="table-wrap"></div>
           </div>
         </section>
 
@@ -226,7 +310,7 @@
           <div class="panel-card">
             <h3>System Settings</h3>
             <form id="settings-form" class="form-grid">
-              <label>App Name<input id="set-app-name" class="input" required value="SOHAN VIRTUAL SPACE" /></label>
+              <label>App Name<input id="set-app-name" class="input" required value="SOHAN DIAMOND STORE" /></label>
               <label>Owner Name<input id="set-owner-name" class="input" required value="MD SOHAN MONDOL" /></label>
               <label>Support Contact<input id="set-support" class="input" placeholder="WhatsApp / Telegram / Gmail" /></label>
               <label>Heartbeat Online Window (sec)<input id="set-heartbeat" class="input" type="number" min="30" max="3600" value="120" /></label>

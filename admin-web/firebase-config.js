@@ -12,4 +12,6 @@ export const firebaseConfig = {
 export const FIRESTORE_DATABASE_ID =
   "ai-studio-android-sohanspa-8926832b-98e9-45cb-9f1f-b015db83f3f0";
 
+export const CLOUD_FUNCTIONS_REGION = "asia-south1";
+
 export const OWNER_EMAIL = "singer.sohanbd@gmail.com";

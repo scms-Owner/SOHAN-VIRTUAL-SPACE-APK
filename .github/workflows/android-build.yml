@@ -1,4 +1,4 @@
-name: Build SOHAN VIRTUAL SPACE APK
+name: Build SOHAN DIAMOND STORE APK
 
 on:
   push:
@@ -25,6 +25,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify Cloud Functions & Admin Web syntax and helper tests
+        shell: bash
+        run: |
+          node --check functions/vertexBazaarHelpers.js
+          node --check functions/index.js
+          node --check admin-web/diamond-store.js
+          node --check admin-web/app.js
+          node --test functions/vertexBazaarHelpers.test.js
+
       - name: Install Android SDK 36
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
@@ -39,6 +53,8 @@ jobs:
       - name: Restore stable Android signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "::error::Missing repository secret ANDROID_KEYSTORE_BASE64"
@@ -46,17 +62,67 @@ jobs:
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sohan-upload-key.p12"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/sohan-upload-key.p12" >> "$GITHUB_ENV"
-          echo "STORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Verify Firebase Android configuration
+      - name: Restore and validate Firebase Android configuration
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         shell: bash
         run: |
+          RESTORED_FROM_SECRET=false
           if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json."
-            exit 1
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+              RESTORED_FROM_SECRET=true
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              RESTORED_FROM_SECRET=true
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::Missing app/google-services.json. Add GOOGLE_SERVICES_JSON_BASE64 (base64-encoded app/google-services.json) or GOOGLE_SERVICES_JSON in GitHub Repository Secrets, or commit the Android client config for project gen-lang-client-0125384767."
+              exit 1
+            fi
+          else
+            echo "Using repository app/google-services.json."
           fi
-          echo "Firebase Android configuration found."
+
+          echo "RESTORED_GOOGLE_SERVICES=$RESTORED_FROM_SECRET" >> "$GITHUB_ENV"
+
+          python3 - <<'PY'
+          import json, sys
+
+          expected_project = "gen-lang-client-0125384767"
+          expected_package = "com.aistudio.sohanvirtual.svsmnd"
+
+          try:
+              with open("app/google-services.json", "r", encoding="utf-8") as f:
+                  cfg = json.load(f)
+          except Exception as exc:
+              print(f"::error::app/google-services.json is not valid JSON ({type(exc).__name__}).")
+              sys.exit(1)
+
+          project_id = (cfg.get("project_info") or {}).get("project_id", "")
+          if project_id != expected_project:
+              print(f"::error::Firebase project_id mismatch. Expected {expected_project}, got {project_id!r}.")
+              sys.exit(1)
+
+          clients = cfg.get("client") or []
+          packages = [
+              ((c.get("client_info") or {}).get("android_client_info") or {}).get("package_name", "")
+              for c in clients
+          ]
+          if expected_package not in packages:
+              print(f"::error::Android package_name {expected_package} not found in app/google-services.json clients.")
+              sys.exit(1)
+
+          print("Validated Firebase Android configuration (project_id and package_name match).")
+          PY
+
+      - name: Run Android unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Build debug APK with stable signing
         run: gradle --no-daemon assembleDebug
@@ -64,7 +130,16 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: sohan-virtual-space-debug-apk
+          name: sohan-diamond-store-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Clean up temporary credentials
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/sohan-upload-key.p12"
+          if [ "${RESTORED_GOOGLE_SERVICES:-false}" = "true" ]; then
+            rm -f app/google-services.json
+          fi

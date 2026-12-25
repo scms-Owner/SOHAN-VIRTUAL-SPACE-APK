@@ -20,6 +20,7 @@ import {
   Timestamp
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import { firebaseConfig, FIRESTORE_DATABASE_ID, OWNER_EMAIL } from "./firebase-config.js";
+import { initDiamondStoreModule, buildGlobalSettingsPayload } from "./diamond-store.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -35,6 +36,8 @@ const state = {
   plans: [],
   methods: [],
   announcements: [],
+  diamondOrders: [],
+  diamondPackages: [],
   admins: [],
   logs: [],
   settings: null,
@@ -87,9 +90,11 @@ function switchTab(tab) {
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
   const titles = {
     overview: "Overview",
+    orders: "BIGO Diamond Orders",
+    "diamond-packages": "Diamond Packages & VertexBazaar Sync",
     users: "User Management",
     live: "Live User Monitoring",
-    payments: "Payment Verification Queue",
+    payments: "Legacy Payment Verification Queue",
     plans: "Subscription Plans",
     methods: "Manual Payment Methods",
     announcements: "Announcements",
@@ -97,6 +102,10 @@ function switchTab(tab) {
   };
   $("page-title").textContent = titles[tab] || "Admin";
 }
+
+const diamondModule = initDiamondStoreModule({
+  db, state, $, esc, fmtDate, toDate, pill, safeId, toast, logAdminAction
+});
 
 // Modal helpers
 $("modal-close").addEventListener("click", () => $("modal-overlay").classList.add("hidden"));
@@ -176,6 +185,8 @@ function startRealtimeListeners() {
 
   bind("users", "users", () => { renderOverview(); renderUsers(); renderLive(); });
   bind("login_sessions", "sessions", () => renderLive());
+  bind("diamond_orders", "diamondOrders", () => { renderOverview(); diamondModule.renderDiamondOrders(); });
+  bind("diamond_packages", "diamondPackages", () => diamondModule.renderDiamondPackages());
   bind("payments", "payments", () => { renderOverview(); renderPayments(); });
   bind("subscriptions", "subscriptions", () => renderOverview());
   bind("subscription_plans", "plans", () => renderPlans());
@@ -187,6 +198,8 @@ function startRealtimeListeners() {
   const setUnsub = onSnapshot(doc(db, "app_settings", "global"), (snap) => {
     state.settings = snap.exists() ? snap.data() : null;
     populateSettingsForm();
+    diamondModule.renderSyncStatus();
+    diamondModule.renderDiamondPackages();
     renderLive();
   }, (err) => console.warn("Settings read:", err));
   state.unsubs.push(setUnsub);
@@ -232,23 +245,32 @@ function renderOverview() {
   const rejectedPayments = state.payments.filter((p) => p.status === "REJECTED");
   const totalRevenue = approvedPayments.reduce((sum, p) => sum + Number(p.amountBdt || 0), 0);
 
+  const totalDiamondOrders = state.diamondOrders.length;
+  const pendingDiamondOrders = state.diamondOrders.filter((o) => o.status === "PAYMENT_SUBMITTED" || o.status === "PROCESSING");
+  const completedDiamondOrders = state.diamondOrders.filter((o) => o.status === "COMPLETED");
+  const diamondRevenue = completedDiamondOrders.reduce((sum, o) => sum + Number(o.finalPriceBdt || 0), 0);
+
   const kpis = [
+    ["Diamond Orders", totalDiamondOrders, ""],
+    ["Pending Orders", pendingDiamondOrders.length, "amber"],
+    ["Completed Orders", completedDiamondOrders.length, "green"],
+    ["Diamond Revenue", `৳${diamondRevenue.toLocaleString()}`, "green"],
     ["Total Registered Users", totalUsers, ""],
     ["Approved Users", approvedUsers, "green"],
     ["Pending Approval", pendingUsers, "amber"],
     ["Active Subscribers", activeSubs, "cyan"],
     ["Expired Subscribers", expiredSubs, "red"],
     ["Suspended Users", suspendedUsers, "red"],
-    ["Total Payment Requests", totalPayments, ""],
-    ["Pending Payments", pendingPayments.length, "amber"],
-    ["Approved Payments", approvedPayments.length, "green"],
-    ["Rejected Payments", rejectedPayments.length, "red"],
-    ["Total Revenue", `৳${totalRevenue.toLocaleString()}`, "green"]
+    ["Legacy Payments", totalPayments, ""],
+    ["Pending Legacy Pay", pendingPayments.length, "amber"],
+    ["Legacy Revenue", `৳${totalRevenue.toLocaleString()}`, "green"]
   ];
 
   $("kpi-grid").innerHTML = kpis.map(([label, val, cls]) =>
     `<div class="kpi-card"><div class="kpi-label">${esc(label)}</div><div class="kpi-value ${cls}">${esc(val)}</div></div>`
   ).join("");
+
+  diamondModule.renderOverviewOrders();
 
   $("overview-pending-payments").innerHTML = pendingPayments.length === 0
     ? `<p class="muted">No pending payment verification requests.</p>`
@@ -749,7 +771,7 @@ window.__deleteAnn = async (id) => {
 function populateSettingsForm() {
   const s = state.settings;
   if (!s) return;
-  $("set-app-name").value = s.appName || "SOHAN VIRTUAL SPACE";
+  $("set-app-name").value = s.appName || "SOHAN DIAMOND STORE";
   $("set-owner-name").value = s.ownerName || "MD SOHAN MONDOL";
   $("set-support").value = s.supportContact || "";
   $("set-heartbeat").value = s.heartbeatWindowSeconds || 120;
@@ -765,7 +787,7 @@ function populateSettingsForm() {
 $("settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    await setDoc(doc(db, "app_settings", "global"), {
+    await setDoc(doc(db, "app_settings", "global"), buildGlobalSettingsPayload(state.settings, {
       appName: $("set-app-name").value.trim(),
       ownerName: $("set-owner-name").value.trim(),
       supportContact: $("set-support").value.trim(),
@@ -776,9 +798,8 @@ $("settings-form").addEventListener("submit", async (e) => {
       latestAppVersionName: $("set-latest-name").value.trim() || "1.0",
       updateDownloadUrl: $("set-update-url").value.trim(),
       heartbeatWindowSeconds: Number($("set-heartbeat").value || 120),
-      paymentInstructions: $("set-pay-inst").value.trim(),
-      updatedAt: serverTimestamp()
-    });
+      paymentInstructions: $("set-pay-inst").value.trim()
+    }));
     await logAdminAction("UPDATE_SETTINGS", "app_settings", "global", "Updated global system settings");
     toast("Settings saved!");
   } catch (err) { toast(`Error: ${err.message}`); }
@@ -866,22 +887,14 @@ $("btn-seed-defaults").addEventListener("click", async () => {
         active: true, sortOrder: sort, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
       });
     }
-    batch.set(doc(db, "app_settings", "global"), {
-      appName: "SOHAN VIRTUAL SPACE",
+    batch.set(doc(db, "app_settings", "global"), buildGlobalSettingsPayload(state.settings, {
+      appName: "SOHAN DIAMOND STORE",
       ownerName: "MD SOHAN MONDOL",
-      supportContact: OWNER_EMAIL,
-      maintenanceMode: false,
-      maintenanceMessage: "Scheduled system upgrade in progress. Please check back soon.",
-      minAppVersionCode: 1,
-      latestAppVersionCode: 1,
-      latestAppVersionName: "1.0",
-      updateDownloadUrl: "",
-      heartbeatWindowSeconds: 120,
-      paymentInstructions: "Update placeholder payment numbers in the Admin Panel immediately before onboarding customers.",
-      updatedAt: serverTimestamp()
-    });
+      supportContact: "WhatsApp: 01410590555",
+      paymentInstructions: "Update placeholder payment numbers in Payment Methods before onboarding customers."
+    }));
     await batch.commit();
-    await logAdminAction("INIT_DEFAULTS", "system", "global", "Initialized default plans, payment methods, and settings");
+    await logAdminAction("INIT_DEFAULTS", "system", "global", "Initialized default plans, payment methods, and Sohan Diamond Store settings");
     toast("Defaults initialized! Please update your real bKash/Nagad/Rocket numbers in Payment Methods.");
   } catch (err) {
     toast(`Failed: ${err.message}`);
