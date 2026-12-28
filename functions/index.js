@@ -329,58 +329,52 @@ exports.createVerifiedDiamondOrder = onCall(
  */
 async function runPriceSync() {
   const settingsRef = db.collection("app_settings").doc("global");
-  const apiKey = getApiKey();
+  const workerBaseUrl = "https://sohan-diamond-api.httpsgithubcomscms-ownerdiamond.workers.dev";
+  const productId = DEFAULT_BIGO_PRODUCT_ID;
 
-  if (!apiKey) {
-    await settingsRef.set(
-      {
-        botxApiConfigured: false,
-        botxLastSyncStatus: "VERTEXBAZAAR_API_KEY missing in Secret Manager.",
-        botxPriceModeNote: "Customer 'price' field only (USDT converted via usdt_rate; never reseller_price)",
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
-    return {
-      configured: false,
-      synced: false,
-      updatedCount: 0,
-      importedCount: 0,
-      message: "VERTEXBAZAAR_API_KEY is not configured in Firebase Secret Manager yet.",
-    };
-  }
-
-  let listRes;
+  let detailRes;
   try {
-    listRes = await vertexFetch("/api/v1/reseller/products", { method: "GET" }, apiKey);
-  } catch {
-    const msg = "Unable to reach VertexBazaar products API. Check network or IP whitelist.";
-    await settingsRef.set(
-      { botxApiConfigured: true, botxLastSyncStatus: msg, updatedAt: FieldValue.serverTimestamp() },
-      { merge: true }
-    );
+    const response = await fetch(`${workerBaseUrl}/products/${productId}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15000),
+    });
+    const raw = await response.text();
+    let json = null;
+    try { json = raw ? JSON.parse(raw) : null; } catch { json = null; }
+    detailRes = { ok: response.ok, status: response.status, json };
+  } catch (error) {
+    const msg = `Cloudflare BIGO catalog request failed: ${String(error?.message || error).slice(0, 120)}`;
+    await settingsRef.set({
+      botxApiConfigured: true,
+      botxLastSyncStatus: msg.slice(0, 200),
+      botxPriceModeNote: "Cloudflare Worker /products/134; customer price only, never reseller_price",
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
     return { configured: true, synced: false, updatedCount: 0, importedCount: 0, message: msg };
   }
 
-  if (!listRes.ok || !listRes.json) {
-    const msg = `VertexBazaar products API failed (HTTP ${listRes.status}). Verify API key & IP whitelist.`;
-    await settingsRef.set(
-      { botxApiConfigured: true, botxLastSyncStatus: msg, updatedAt: FieldValue.serverTimestamp() },
-      { merge: true }
-    );
+  if (!detailRes.ok || !detailRes.json || detailRes.json.ok === false) {
+    const msg = `Cloudflare BIGO catalog failed (HTTP ${detailRes.status}). Check Worker /products/134.`;
+    await settingsRef.set({
+      botxApiConfigured: true,
+      botxLastSyncStatus: msg,
+      botxPriceModeNote: "Cloudflare Worker /products/134; customer price only, never reseller_price",
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
     return { configured: true, synced: false, updatedCount: 0, importedCount: 0, message: msg };
   }
 
-  const allProducts = unwrapArray(listRes.json);
-  let bigoProducts = allProducts.filter(isBigoProduct);
-  if (bigoProducts.length === 0) {
-    // Fallback directly to known BIGO Live product ID #134 if list omits/paginates it.
-    bigoProducts = [{ id: DEFAULT_BIGO_PRODUCT_ID, name: "Bigo Live" }];
+  const product = unwrapProductObject(detailRes.json);
+  const productIdFromApi = String(product.id || productId);
+  if (productIdFromApi !== productId || !String(product.name || "").toLowerCase().includes("bigo")) {
+    const msg = "Cloudflare returned an unexpected product; refusing to sync non-BIGO packages.";
+    await settingsRef.set({ botxApiConfigured: true, botxLastSyncStatus: msg }, { merge: true });
+    return { configured: true, synced: false, updatedCount: 0, importedCount: 0, message: msg };
   }
 
   const settingsSnap = await settingsRef.get();
   const globalMarginBdt = Math.max(0, Math.round(Number(settingsSnap.data()?.globalMarginBdt || 0)));
-
   const pkgSnap = await db.collection("diamond_packages").get();
   const byCode = new Map();
   pkgSnap.forEach((doc) => {
@@ -397,146 +391,98 @@ async function runPriceSync() {
   let skippedCount = 0;
   let lastSkipDetail = "";
   let lastModeLabel = "";
-  let sawAnyVariation = false;
   let sortCursor = pkgSnap.size + 1;
+  const variations = unwrapVariations(detailRes.json);
 
-  for (const product of bigoProducts) {
-    const productId = String(product.id ?? product.product_id ?? "").trim();
-    if (!productId || !/^[a-zA-Z0-9_-]+$/.test(productId)) continue;
+  for (const v of variations) {
+    const variationId = String(v.id ?? v.variation_id ?? "").trim();
+    if (!variationId) continue;
+    const resolved = resolveCustomerPriceBdt(v, [product, detailRes.json?.data, detailRes.json]);
+    if (!resolved.ok) {
+      skippedCount += 1;
+      lastSkipDetail = resolved.detail;
+      continue;
+    }
 
-    const detailRes = await vertexFetch(
-      `/api/v1/reseller/products/${encodeURIComponent(productId)}`,
-      { method: "GET" },
-      apiKey
-    );
-    if (!detailRes.ok || !detailRes.json) continue;
+    lastModeLabel = resolved.modeLabel;
+    const customerPriceBdt = resolved.priceBdt;
+    const inStock = extractAvailability(v);
+    const label = String(v.name || v.title || v.label || `BIGO ${variationId}`).trim().slice(0, 80);
+    const diamondQty = extractDiamondQuantity(label);
+    const compositeCode = `${productId}:${variationId}`.slice(0, 80);
+    const existingDoc = byCode.get(variationId) || byCode.get(compositeCode);
 
-    const detailProduct = unwrapProductObject(detailRes.json);
-    const priceContext = [
-      detailProduct,
-      detailRes.json?.data,
-      detailRes.json,
-      product,
-      listRes.json?.data,
-      listRes.json,
-    ];
-
-    const variations = unwrapVariations(detailRes.json);
-    for (const v of variations) {
-      sawAnyVariation = true;
-      const variationId = String(v.id ?? v.variation_id ?? "").trim();
-      if (!variationId) continue;
-
-      const resolved = resolveCustomerPriceBdt(v, priceContext);
-      if (!resolved.ok) {
-        // Strictly refuse to fall back to reseller_price or assume BDT!
-        skippedCount += 1;
-        lastSkipDetail = resolved.detail;
-        continue;
-      }
-
-      lastModeLabel = resolved.modeLabel;
-      const customerPriceBdt = resolved.priceBdt;
-      const inStock = extractAvailability(v);
-      const label = String(v.name || v.title || v.label || `BIGO ${variationId}`)
-        .trim()
-        .slice(0, 80);
-      const diamondQty = extractDiamondQuantity(label);
-      const compositeCode = `${productId}:${variationId}`.slice(0, 80);
-      const existingDoc = byCode.get(variationId) || byCode.get(compositeCode);
-
-      if (existingDoc) {
-        const d = existingDoc.data() || {};
-        // Preserve individual package margin settings!
-        const margin = d.useIndividualMargin
-          ? Math.max(0, Math.round(Number(d.individualMarginBdt || 0)))
-          : globalMarginBdt;
-        batch.update(existingDoc.ref, {
-          botxCustomerPriceBdt: customerPriceBdt,
-          finalSellingPriceBdt: customerPriceBdt + margin,
-          botxProductCode: compositeCode,
-          vertexProductId: productId,
-          vertexVariationId: variationId,
-          inStock,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        updatedCount += 1;
-      } else {
-        // Auto-import newly discovered BIGO variation as draft (active: false) for owner review.
-        const newId = `vb_${safeDocId(productId)}_${safeDocId(variationId)}`.slice(0, 120);
-        const ref = db.collection("diamond_packages").doc(newId);
-        batch.set(ref, {
-          name: label,
-          diamondQuantity: diamondQty,
-          botxCustomerPriceBdt: customerPriceBdt,
-          useIndividualMargin: false,
-          individualMarginBdt: 0,
-          finalSellingPriceBdt: customerPriceBdt + globalMarginBdt,
-          botxProductCode: compositeCode,
-          vertexProductId: productId,
-          vertexVariationId: variationId,
-          inStock,
-          active: false,
-          sortOrder: Math.min(1000, sortCursor++),
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        importedCount += 1;
-      }
+    if (existingDoc) {
+      const d = existingDoc.data() || {};
+      const margin = d.useIndividualMargin
+        ? Math.max(0, Math.round(Number(d.individualMarginBdt || 0)))
+        : globalMarginBdt;
+      batch.update(existingDoc.ref, {
+        name: label,
+        diamondQuantity: diamondQty,
+        botxCustomerPriceBdt: customerPriceBdt,
+        finalSellingPriceBdt: customerPriceBdt + margin,
+        botxProductCode: compositeCode,
+        vertexProductId: productId,
+        vertexVariationId: variationId,
+        inStock,
+        active: true,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      updatedCount += 1;
+    } else {
+      const newId = `vb_${safeDocId(productId)}_${safeDocId(variationId)}`.slice(0, 120);
+      const ref = db.collection("diamond_packages").doc(newId);
+      batch.set(ref, {
+        name: label,
+        diamondQuantity: diamondQty,
+        botxCustomerPriceBdt: customerPriceBdt,
+        useIndividualMargin: false,
+        individualMarginBdt: 0,
+        finalSellingPriceBdt: customerPriceBdt + globalMarginBdt,
+        botxProductCode: compositeCode,
+        vertexProductId: productId,
+        vertexVariationId: variationId,
+        inStock,
+        active: true,
+        sortOrder: Math.min(1000, sortCursor++),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      importedCount += 1;
     }
   }
 
   if (updatedCount === 0 && importedCount === 0) {
-    const msg =
-      sawAnyVariation && skippedCount > 0
-        ? `Sync aborted (${skippedCount} skipped): ${lastSkipDetail}`
-        : "No valid BIGO variations with verifiable customer-facing 'price' found.";
-    await settingsRef.set(
-      {
-        botxApiConfigured: true,
-        botxLastSyncStatus: msg.slice(0, 200),
-        botxPriceModeNote: "Customer 'price' field only (USDT converted via usdt_rate; never reseller_price)",
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
+    const msg = skippedCount > 0
+      ? `Cloudflare returned ${variations.length} variations but none had a valid customer price: ${lastSkipDetail}`
+      : "Cloudflare BIGO product response contains no variations.";
+    await settingsRef.set({
+      botxApiConfigured: true,
+      botxLastSyncStatus: msg.slice(0, 200),
+      botxPriceModeNote: "Cloudflare Worker /products/134; customer price only, never reseller_price",
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
     return { configured: true, synced: false, updatedCount: 0, importedCount: 0, message: msg };
   }
 
-  const modeNote = lastModeLabel
-    ? `Customer 'price' [${lastModeLabel}] — never reseller_price`
-    : "Customer 'price' field only (USDT converted via usdt_rate; never reseller_price)";
-  const summary = `Synced ${updatedCount} updated, ${importedCount} draft imported [${lastModeLabel || "verified"}]${
-    skippedCount > 0 ? ` (${skippedCount} skipped)` : ""
-  }.`;
-
-  batch.set(
-    settingsRef,
-    {
-      botxApiConfigured: true,
-      botxLastSyncAt: FieldValue.serverTimestamp(),
-      botxLastSyncStatus: summary.slice(0, 200),
-      botxPriceModeNote: modeNote.slice(0, 300),
-      updatedAt: FieldValue.serverTimestamp(),
-    },
-    { merge: true }
-  );
-
+  const summary = `Cloudflare BIGO sync: ${updatedCount} updated, ${importedCount} imported, ${variations.length} variations [${lastModeLabel || "verified"}].`;
+  batch.set(settingsRef, {
+    botxApiConfigured: true,
+    botxLastSyncAt: FieldValue.serverTimestamp(),
+    botxLastSyncStatus: summary.slice(0, 200),
+    botxPriceModeNote: "Cloudflare Worker /products/134; customer price only, never reseller_price",
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
   await batch.commit();
-  return {
-    configured: true,
-    synced: true,
-    updatedCount,
-    importedCount,
-    message: summary,
-  };
+  return { configured: true, synced: true, updatedCount, importedCount, message: summary };
 }
 
 /**
  * Callable: Admin-only manual price sync trigger from Sohan Diamond Store Admin Panel.
  */
 exports.syncBotxDiamondPrices = onCall(
-  { region: REGION, secrets: [VERTEXBAZAAR_API_KEY] },
+  { region: REGION },
   async (request) => {
     await assertAdmin(request.auth);
     return await runPriceSync();
@@ -550,7 +496,6 @@ exports.scheduledBotxPriceSync = onSchedule(
   {
     region: REGION,
     schedule: "every 1 hours",
-    secrets: [VERTEXBAZAAR_API_KEY],
   },
   async () => {
     await runPriceSync();
