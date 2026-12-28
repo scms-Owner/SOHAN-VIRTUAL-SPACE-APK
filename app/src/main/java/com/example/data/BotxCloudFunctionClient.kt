@@ -97,21 +97,103 @@ object BotxCloudFunctionClient {
             }
         }
 
+    /**
+     * BIGO player verification goes directly through the Cloudflare Worker.
+     * The VertexBazaar API key stays on Cloudflare and is never shipped in the APK.
+     */
+    private const val WORKER_BASE_URL =
+        "https://sohan-diamond-api.httpsgithubcomscms-ownerdiamond.workers.dev"
+
+    private suspend fun callWorker(path: String, data: JSONObject): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            try {
+                val conn = (URL("$WORKER_BASE_URL$path").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10_000
+                    readTimeout = 20_000
+                    doOutput = true
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(data.toString()) }
+                val code = conn.responseCode
+                val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                conn.disconnect()
+                val json = runCatching { JSONObject(raw) }.getOrElse {
+                    return@withContext Result.failure(IllegalStateException("Cloudflare Worker returned an invalid response (HTTP $code)."))
+                }
+                if (code !in 200..299) {
+                    val message = json.optString("message").ifBlank {
+                        json.optString("error").ifBlank { "BIGO verification service unavailable (HTTP $code)." }
+                    }
+                    return@withContext Result.failure(IllegalStateException(message))
+                }
+                Result.success(json)
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException(
+                    e.message ?: "Cannot connect to Cloudflare BIGO verification service."
+                ))
+            }
+        }
+
+    private fun firstNonBlank(json: JSONObject?, vararg keys: String): String {
+        if (json == null) return ""
+        for (key in keys) {
+            val value = json.optString(key, "").trim()
+            if (value.isNotBlank() && !value.equals("null", true) && !value.equals("undefined", true)) return value
+        }
+        return ""
+    }
+
     suspend fun verifyBigoId(bigoId: String, productId: String = ""): BigoLookupResult {
         val cleanId = bigoId.trim()
-        val payload = JSONObject().put("bigoId", cleanId)
-        if (productId.isNotBlank()) payload.put("productId", productId.trim())
-        val res = callCallable("verifyBigoAccount", payload)
+        if (!cleanId.matches(Regex("[a-zA-Z0-9._-]{2,64}"))) {
+            return BigoLookupResult(false, false, cleanId, "", "সঠিক BIGO ID লিখুন।")
+        }
+        val payload = JSONObject()
+            .put("player_id", cleanId)
+            .put("product_id", productId.trim().ifBlank { "134" })
+        val res = callWorker("/player-id-check", payload)
         return res.fold(
             onSuccess = { json ->
-                val verified = json.optBoolean("verified", false)
-                val nickname = if (verified) json.optString("accountName", "").trim() else ""
+                val data = json.optJSONObject("data")
+                val result = json.optJSONObject("result")
+                val status = firstNonBlank(json, "status").lowercase()
+                val dataStatus = firstNonBlank(data, "status").lowercase()
+                val failedStatuses = setOf("error", "failed", "fail", "false", "invalid", "not_found")
+                val explicitFailure =
+                    json.optBoolean("ok", true).not() ||
+                    json.optBoolean("success", true).not() ||
+                    json.optBoolean("valid", true).not() ||
+                    data?.optBoolean("ok", true) == false ||
+                    data?.optBoolean("success", true) == false ||
+                    data?.optBoolean("valid", true) == false ||
+                    result?.optBoolean("ok", true) == false ||
+                    json.has("error") ||
+                    data?.has("error") == true ||
+                    status in failedStatuses ||
+                    dataStatus in failedStatuses
+
+                val nickname = firstNonBlank(data, "nickname", "username", "player_name", "account_name", "name")
+                    .ifBlank { firstNonBlank(result, "nickname", "username", "player_name", "account_name", "name") }
+                    .ifBlank { firstNonBlank(json, "nickname", "username", "player_name", "account_name", "name") }
+                val verified = !explicitFailure && nickname.isNotBlank() &&
+                    !(nickname.equals(cleanId, ignoreCase = true) &&
+                        json.optBoolean("ok", false).not() &&
+                        data?.optBoolean("ok", false) != true)
+
                 BigoLookupResult(
-                    configured = json.optBoolean("configured", false),
-                    verified = verified && nickname.isNotBlank(),
+                    configured = true,
+                    verified = verified,
                     bigoId = cleanId,
-                    accountName = nickname,
-                    message = json.optString("message", "Unable to verify BIGO ID right now.")
+                    accountName = if (verified) nickname else "",
+                    message = if (verified) "BIGO ID verified via Cloudflare Worker." else
+                        firstNonBlank(data, "message", "error").ifBlank {
+                            firstNonBlank(json, "message", "error").ifBlank {
+                                "BIGO ID যাচাই করা যায়নি। Player ID আবার পরীক্ষা করুন।"
+                            }
+                        }
                 )
             },
             onFailure = { err ->
@@ -120,7 +202,7 @@ object BotxCloudFunctionClient {
                     verified = false,
                     bigoId = cleanId,
                     accountName = "",
-                    message = err.message ?: "VertexBazaar verification service is unavailable. Deploy Cloud Functions with VERTEXBAZAAR_API_KEY first."
+                    message = err.message ?: "Cloudflare BIGO verification service is unavailable."
                 )
             }
         )
